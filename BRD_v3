@@ -1,0 +1,553 @@
+# AI Quant Research Terminal
+## Business Requirements Document (BRD)
+
+**Version**: 3.0 (Standalone — combines v1.0 baseline with v2.0 competitive-intelligence revisions)
+**Date**: 2026-05-19
+**Status**: Final for Review
+**Author**: AI Systems Architect
+**Classification**: Internal — MVP Planning
+
+### Document History
+
+| Version | Date | Summary |
+|---------|------|---------|
+| 1.0 | 2025-01-09 | Initial BRD/PRD draft. Positioned against Bloomberg/TradingView/ChatGPT. |
+| 2.0 | 2026-05-19 | Revised after competitive review of TradingAgents (arXiv 2412.20138), QuantAgent (arXiv 2509.09995), and daily_stock_analysis. Integrated four borrowed concepts. |
+| **3.0** | **2026-05-19** | **Merged into two standalone documents (this BRD + separate PRD). All v1.0 content inlined; no back-references. Final form.** |
+
+### v3.0 Changes from Prior Versions
+
+This document is the single, definitive Business Requirements specification. It supersedes versions 1.0 and 2.0. Key incorporations from the v2.0 competitive review now permanently embedded:
+
+1. **Vision-Based Pattern Agent** — fifth analyst that visually inspects rendered K-line charts (concept inspired by QuantAgent).
+2. **Reflection Memory Loop** — automated 30-day forward post-mortems that feed back into future agent prompts (concept inspired by TradingAgents).
+3. **Push Distribution Channel** — daily email digest + optional webhook push (concept inspired by daily_stock_analysis).
+4. **LangGraph Checkpoint Persistence** — crash-resume mid-pipeline (concept inspired by TradingAgents v0.2.4+).
+5. **LLM Provider Abstraction** — moved from "v2 post-MVP" to Week 1 deliverable, eliminating provider lock-in risk.
+6. **Competitive analysis** — expanded to include open-source multi-agent frameworks as the primary competitive set.
+7. **North Star Metric** — changed from "Reports Generated Per Week" to "Acted-On Signals Per Week" to reflect the push-distribution engagement model.
+
+---
+
+## 1. Executive Summary
+
+### 1.1 Product Vision
+
+The AI Quant Research Terminal is an intelligent research platform designed for solo quantitative researchers and sophisticated retail investors who analyze US equities. The product addresses a critical gap in the market: the absence of a unified, hosted, polished tool that synthesizes fundamental analysis, technical indicators, news sentiment, AI-powered reasoning, visual chart pattern recognition, and historical performance reflection into a single, actionable research report with risk-calibrated position sizing.
+
+The competitive landscape includes three open-source multi-agent frameworks (TradingAgents, QuantAgent, daily_stock_analysis) that ship significant portions of the multi-agent architecture this product proposes. The differentiation strategy is therefore **"we are the hosted, no-Python-required, RAG-grounded, backtest-integrated, signal-sized, habit-forming product"** that those open-source frameworks are not.
+
+The MVP is scoped to a **14-week, 3-phase delivery** focusing on:
+
+- **Phase 1 (Weeks 1-6)**: Core research loop with five analyst agents (fundamental, technical, news, sentiment, pattern), reflection memory, and crash-resilient checkpointing.
+- **Phase 2 (Weeks 7-10)**: Integrated VectorBT backtesting with results that feed back into subsequent research.
+- **Phase 3 (Weeks 11-14)**: Bull/Bear debate, Kelly/VaR risk sizing, signal output, watchlist, and push distribution (email digest + webhook).
+
+The product is designed to be built by a **2-3 person technical team** (1 full-stack engineer, 1 quant/ML engineer) with a **total infrastructure cost under $200/month** during the MVP phase.
+
+### 1.2 Business Objectives
+
+| Objective | Metric | Target | Timeline |
+|-----------|--------|--------|----------|
+| Deliver core research loop with reflection | Report generation latency (P95) | < 90 seconds | Week 6 |
+| Ship visual pattern recognition | Pattern Agent operational on S&P 500 | All 500 tickers | Week 6 |
+| Validate backtesting engine | Backtest execution time | < 30 seconds | Week 10 |
+| Deploy signal generation | Signal accuracy (directional) | > 60% | Week 14 |
+| Activate push distribution | Daily digest delivered to all beta users | 100% delivery rate | Week 13 |
+| Acquire beta users | Active beta users completing full workflow | 5-10 users | Week 14 |
+| Achieve product-market fit | Beta user NPS score | > 50 | Week 16 |
+
+### 1.3 North Star Metric
+
+**Acted-On Signals Per Week** — A report that is generated but never acted on does not create value or willingness-to-pay. The push-notification distribution model makes engagement measurable: a signal is "acted on" when a user clicks through from a push notification to the full report and either (a) adds the ticker to their watchlist, (b) marks the signal as "trading this," or (c) re-runs research within 7 days.
+
+Target: **15+ acted-on signals/week** across all beta users by Week 16.
+
+Secondary metric: **Reflection Loop Closure Rate** — % of signals where a 30-day forward post-mortem is automatically generated. Target: > 95%.
+
+---
+
+## 2. Business Context & Problem Statement
+
+### 2.1 Market Landscape
+
+The US equity research tools market is fragmented across four tiers:
+
+| Tier | Tools | Annual Cost | Limitations |
+|------|-------|-------------|-------------|
+| Professional / Institutional | Bloomberg Terminal, Refinitiv Eikon, FactSet | $25,000 — $50,000 | Prohibitively expensive for individuals; steep learning curve; limited AI integration |
+| Retail / Prosumer | TradingView, Finviz, Seeking Alpha, Koyfin | $0 — $3,000 | No unified AI synthesis; manual cross-tool analysis; limited quant backtesting |
+| AI-Assisted (Consumer) | ChatGPT + plugins, Claude with manual workflows | $20 — $240 | Unstructured; no persistent memory; no data integration; no backtesting; copy-paste friction |
+| Open-Source Multi-Agent Frameworks | TradingAgents, QuantAgent, daily_stock_analysis, OpenBB | Free | Requires Python; CLI-first or self-hosted; no managed infrastructure; no SLA; signal accuracy not productized |
+
+### 2.2 Target User Persona
+
+**Primary Persona: The Solo Quant Researcher**
+
+**Name**: Alex Chen
+**Age**: 32
+**Background**: Former bulge-bracket equity research associate, now managing personal capital ($500K-$2M AUM) and writing a quantitative finance newsletter with 5,000 subscribers.
+
+**Current Workflow Pain Points**
+
+Alex's typical research session for a single stock like AAPL involves seven different tools and takes 45-60 minutes:
+
+1. **SEC EDGAR** — Downloads 10-K, manually skims risk factors and MD&A (10 min)
+2. **TradingView** — Checks technical indicators, draws support/resistance (8 min)
+3. **Finviz** — Screens for comparable valuations, insider activity (5 min)
+4. **NewsAPI / Google News** — Manually reads 5-10 recent headlines, assesses sentiment (10 min)
+5. **ChatGPT/Claude** — Copy-pastes findings, asks for synthesis (5 min)
+6. **Excel/Python** — Runs quick backtest on momentum strategy (10 min)
+7. **Mental math** — Sizes position based on "gut feel" (5 min)
+
+Total time: ~53 minutes per ticker. Daily capacity: 8-10 tickers before cognitive fatigue sets in.
+
+**The "Why Not Just Use TradingAgents?" Counter-Persona**
+
+Alex tried TradingAgents (`pip install tradingagents`) and got 80% of a research workflow for free. But:
+
+- Setup took 4 hours (Python env, API keys, debugging dependency conflicts)
+- CLI-only output is hard to scan; no historical view of past analyses
+- No integrated backtesting — would need a separate tool
+- Signals are "BUY/SELL" with no position sizing
+- Re-running for 20 tickers daily requires custom scripting
+- No push notification when something changes
+- Lost the entire session when SSH disconnected mid-run
+
+**What Alex Wants Instead**
+
+A single web interface where Alex types "AAPL", clicks "Research", and within 90 seconds receives:
+
+- A **directional view** (bullish/bearish/neutral) with **conviction score**
+- **Suggested position size** (% of portfolio) based on volatility and Kelly criterion
+- **Stop-loss and take-profit levels**
+- **Key catalysts** to monitor over the next 30 days
+- **Risk flags** that could invalidate the thesis
+- **Fundamental summary** grounded in actual SEC filings (not LLM memory)
+- **Technical snapshot** from indicators (RSI, MACD, moving averages)
+- **Visual pattern recognition** from rendered chart (head-and-shoulders, channels, etc.)
+- **Sentiment reading** from news + Reddit
+- **Backtest context**: how a momentum strategy would have performed
+- **Post-mortem from any past signal on this ticker** — what the agents predicted last time, what actually happened, what they learned
+
+Plus a daily email at 7am ET summarizing changes across his watchlist, so he doesn't have to remember to log in.
+
+Total time: 90 seconds of waiting + 2 minutes of reading. Daily capacity: 40+ tickers.
+
+### 2.3 Problem Statement (Jobs-to-be-Done Framework)
+
+| Job | Current Solution | Pain | Our Solution |
+|-----|----------------|------|-------------|
+| Synthesize multi-source research | Manual reading across 5+ tabs, or `pip install tradingagents` | 45 min/ticker, or 4 hours of setup + CLI friction | 5 parallel AI agents → unified report in 90s, hosted, no install |
+| Validate investment hypothesis | Python scripts or Excel backtests | Code-heavy, non-repeatable, slow | VectorBT integration: 1-click backtest, <30s, in same UI as research |
+| Size positions quantitatively | "2% feels right" intuition | No risk framework, inconsistent | Kelly criterion + VaR-based sizing built into every signal |
+| Track research over time | Scattered notes, no persistence | Can't compare "then vs now" | DuckDB history with automatic 30-day post-mortems comparing predictions to realized returns |
+| Discover signal changes | Manual re-runs, checking dashboards | Forgets to look; misses catalysts | Daily email digest of watchlist changes; optional webhook push |
+| Recognize chart patterns | Trained eye on TradingView | Time-intensive; inconsistent | Vision-based Pattern Agent identifies head-and-shoulders, double tops, channels automatically |
+
+---
+
+## 3. Scope Definition: In-Scope vs. Out-of-Scope
+
+### 3.1 In-Scope (MVP)
+
+**Phase 1 — Core Research Loop + Vision + Reflection (Weeks 1-6)**
+
+- Single-ticker research trigger via web UI
+- Five analyst agents: Fundamental, Technical, News, Sentiment, Pattern (vision-based)
+- ChromaDB RAG for SEC filing deep-dive
+- Synthesis Agent for unified report generation
+- Reflection Agent that surfaces past predictions and realized outcomes for the same ticker
+- Simple Next.js UI (report view page)
+- Report history persistence in DuckDB
+- LangGraph checkpoint persistence for crash recovery
+- LLM provider abstraction layer (Anthropic primary, OpenAI/Google as fallback)
+- Data sources: Alpaca (primary OHLCV), SEC EDGAR (filings), NewsAPI (headlines), Reddit (social sentiment), yfinance (fallback)
+
+**Phase 2 — Backtesting (Weeks 7-10)**
+
+- VectorBT integration with momentum strategy
+- Daily bar data only
+- Performance metrics: Sharpe ratio, maximum drawdown, win rate
+- Equity curve visualization
+- Simple parameter grid search
+- Strategy comparison table UI
+- Backtest results auto-injected into Synthesis Agent prompt as additional context
+
+**Phase 3 — Risk Layer + Signal Output + Distribution (Weeks 11-14)**
+
+- Bull/Bear debate agents with Reflection Agent
+- Risk Agent: volatility-based position sizing (Kelly fraction), VaR calculation
+- Signal output schema: direction + conviction score + key catalysts + risk flags + position size
+- User watchlist with re-trigger capability
+- Signal history tracking
+- Daily email digest of watchlist changes
+- Optional webhook push to user-configured endpoint (Slack/Discord/custom)
+- 30-day forward post-mortem job — automated reflection memory closure
+
+### 3.2 Deliberately Excluded (Post-MVP)
+
+| Feature | Exclusion Rationale | Planned Phase |
+|---------|-------------------|---------------|
+| Bloomberg-style multi-panel terminal UI | 6-8 weeks of frontend work; single-page report UI is sufficient for MVP | v2 (Month 4-6) |
+| Real-time WebSocket streaming | Polling is adequate for research workflow; streaming adds significant infra complexity | v2 (Month 4-6) |
+| Minute-level and tick data | Daily bars sufficient for swing trading research; intraday requires 10x data infra | v2 (Month 4-6) |
+| Multiple strategy families | Momentum only for MVP; mean reversion, factor investing, stat arb post-MVP | v2-v3 |
+| GPU inference / local LLMs | Claude API is cost-effective at MVP scale; local inference adds $800+/month GPU cost | v2 (Month 6+) |
+| Multi-user authentication / RBAC | Single-user MVP first; auth is a tax on iteration speed | v2 |
+| Earnings transcript analysis | Requires Whisper ASR + transcript RAG; high complexity | v2 |
+| Macro analyst agent | Requires FRED data + economic regime modeling; adds complexity without clear MVP value | v2 |
+| Paper trading / broker integration | Requires Alpaca/Interactive Brokers API + order management; pure research focus for MVP | v3 |
+| Multi-round agent debate (3+ rounds) | Single Bull/Bear/Reflection round is sufficient; multi-round adds latency without clear quality gain | v2 |
+| Conversational chat interface | Distracts from core research loop; can be added once primary workflow is solid | v2 |
+| Multi-language UI | English-only for MVP target persona | v3 |
+| Mobile app | Responsive web sufficient for MVP; native apps post-PMF | v3 |
+| Kafka event backbone | Overkill for single-user, non-real-time workload; Python async sufficient | v2 (multi-user) |
+| ClickHouse time-series DB | DuckDB handles single-user daily-bar workloads efficiently | v2 (multi-user) |
+
+### 3.3 Technology Scope (Business-Level View)
+
+For the detailed technical stack with versions and rationale, see the companion PRD document.
+
+| Layer | MVP Choice | Post-MVP Migration Path |
+|-------|-----------|------------------------|
+| Frontend | Next.js, simple page-based UI | Bloomberg-style multi-panel terminal |
+| Backend | FastAPI (single service, async) | Microservices with API Gateway |
+| Agent Orchestration | LangGraph (with checkpoint persistence) | Same (scales naturally) |
+| LLM Provider | Anthropic Claude (primary) + OpenAI (fallback) via abstraction layer | Add Google Gemini, local vLLM |
+| Vision Model | Claude Sonnet 4.6+ (for Pattern Agent) | Consider local Llama-3-Vision post-MVP |
+| Data Sources | Alpaca, SEC EDGAR, NewsAPI, Reddit, yfinance | Add Polygon.io Pro, Finnhub, Twitter/X API |
+| Time-Series DB | DuckDB (local file) | ClickHouse (managed) |
+| Vector DB | ChromaDB (local, embeddable) | Pinecone (managed, multi-user) |
+| Backtesting | VectorBT | Same + custom event-driven engine |
+| Email / Push | Resend.com + generic webhook poster | SendGrid, AWS SES, dedicated push service |
+| Job Scheduler | APScheduler (in-process) | Celery, AWS EventBridge |
+| Infrastructure | Single EC2 t3.xlarge or Railway.app | EKS cluster with auto-scaling |
+| Auth | None (single-user) | Cognito + RBAC |
+| Queue | Python asyncio (in-process) | Apache Kafka |
+
+---
+
+## 4. Phase-wise Business Requirements
+
+### 4.1 Phase 1: Core Research Loop + Vision + Reflection (Weeks 1-6)
+
+**Business Goal**: Enable a user to enter any S&P 500 ticker and receive a structured AI-synthesized research report (including visual pattern recognition and prior-prediction reflection) in under 90 seconds.
+
+**User Stories**
+
+| ID | User Story | Priority | Acceptance Criteria |
+|----|-----------|----------|--------------------|
+| P1-US1 | As a researcher, I want to enter a ticker symbol and trigger a research workflow so that I can get a comprehensive analysis without manual data gathering | Must-Have | Input field accepts valid US equity tickers; triggers agent pipeline within 2 seconds; shows progress indicator |
+| P1-US2 | As a researcher, I want to see fundamental analysis (revenue, margins, debt, growth) synthesized from SEC filings so that I can assess business health quickly | Must-Have | Report includes: revenue growth trend, margin trajectory, debt/equity ratio, competitive positioning summary; sourced to specific 10-K/10-Q sections |
+| P1-US3 | As a researcher, I want technical analysis (trend, momentum, key levels) computed from price data so that I can understand price action context | Must-Have | Report includes: trend classification (bullish/bearish/sideways), RSI and MACD status, support/resistance levels, volume trend |
+| P1-US4 | As a researcher, I want news sentiment analysis from recent headlines so that I can gauge market narrative | Must-Have | Report includes: recent headline count, dominant sentiment (positive/negative/mixed), key topics/themes, notable analyst upgrades/downgrades |
+| P1-US5 | As a researcher, I want social sentiment from Reddit so that I can understand retail investor positioning | Should-Have | Report includes: r/wsb and r/stocks mention frequency, sentiment score, trending comment themes |
+| P1-US6 | As a researcher, I want a vision-based agent to look at the price chart and identify patterns (head-and-shoulders, double tops, channels) so that I get pattern recognition without staring at TradingView | Must-Have | Pattern Agent renders 90-day candlestick chart, submits to vision model, returns: detected pattern name, confidence (0-1), key levels, implication (bullish/bearish/neutral) |
+| P1-US7 | As a researcher, I want to see what the system predicted last time it analyzed this ticker and what actually happened, so I can calibrate my trust | Must-Have | Reflection Agent surfaces: prior signals on this ticker (up to 3), conviction at the time, realized 30-day return, alpha vs SPY, brief post-mortem narrative |
+| P1-US8 | As a researcher, I want a unified synthesis that combines all analyst outputs into a directional view with conviction so that I can make a decision quickly | Must-Have | Synthesis section includes: directional view (bullish/bearish/neutral), conviction score (1-10), 2-3 key catalysts, 2-3 risk flags, 200-word rationale that references prior-prediction accuracy when relevant |
+| P1-US9 | As a researcher, I want to see my previously generated reports so that I can track how my research evolves over time | Should-Have | History page shows all past reports with ticker, date, directional view, and conviction score; clickable to view full report; post-mortem column showing realized return for reports older than 30 days |
+| P1-US10 | As a researcher, I want reports to generate quickly enough that I don't lose my train of thought | Must-Have | 95th percentile report generation latency < 90 seconds for S&P 500 tickers |
+| P1-US11 | As a researcher, I want my session to survive crashes and disconnects so I don't lose 60 seconds of agent work | Must-Have | LangGraph checkpoint persistence: if the pipeline crashes mid-run, resuming re-runs only the incomplete agents |
+
+**Revenue Impact**: Phase 1 is pre-revenue. The goal is validated learning through beta user feedback.
+
+**Risk**: If report quality is poor (hallucinated data, generic analysis, wrong directional calls), beta users will abandon the product before subsequent phases. Mitigation: rigorous prompt engineering, source attribution in reports, human review of first 50 reports, and the Reflection Agent provides ongoing accountability — users can see for themselves when the system was wrong.
+
+### 4.2 Phase 2: Backtesting (Weeks 7-10)
+
+**Business Goal**: Enable users to validate quantitative strategies against historical data, adding an empirical foundation to AI-generated research. Backtest results feed back into the Synthesis Agent for subsequent research runs.
+
+**User Stories**
+
+| ID | User Story | Priority | Acceptance Criteria |
+|----|-----------|----------|--------------------|
+| P2-US1 | As a researcher, I want to run a momentum backtest on any ticker with configurable parameters so that I can validate strategy performance | Must-Have | Configurable: lookback period (1-12 months), holding period (1-4 weeks), entry threshold; runs in <30 seconds |
+| P2-US2 | As a researcher, I want to see key performance metrics (Sharpe, max drawdown, win rate) so that I can compare strategies | Must-Have | Display: total return, annualized return, Sharpe ratio, Sortino ratio, maximum drawdown, win rate, profit factor, number of trades |
+| P2-US3 | As a researcher, I want to see an equity curve chart so that I can visually assess strategy behavior over time | Must-Have | Line chart showing strategy equity vs. buy-and-hold benchmark; interactive time range selector |
+| P2-US4 | As a researcher, I want to run a parameter grid search so that I can find optimal strategy settings | Should-Have | Grid search over 2 parameters with up to 10 values each; heatmap visualization of Sharpe ratio across parameter space; <2 minutes for full grid |
+| P2-US5 | As a researcher, I want to compare backtest results across multiple tickers so that I can identify the best opportunities | Should-Have | Comparison table showing metrics side-by-side for up to 5 tickers; sortable by any metric |
+| P2-US6 | As a researcher, when I subsequently run research on a ticker I've backtested, I want the Synthesis Agent to know about the backtest results so its rationale is grounded in historical performance | Should-Have | Most recent backtest result for the ticker is automatically injected into the Synthesis Agent's prompt as additional context; report explicitly references the backtest finding when relevant |
+
+**Revenue Impact**: Phase 2 differentiates from pure AI chatbots and from open-source frameworks that lack integrated backtesting. Backtesting capability increases willingness-to-pay by providing empirical validation. Expected to increase beta user engagement 2-3x.
+
+**Risk**: Overfitted backtests (too many parameters, short lookback) produce misleadingly good results. Mitigation: enforce minimum 3-year backtest period, display out-of-sample metrics, add Monte Carlo simulation warnings.
+
+### 4.3 Phase 3: Risk Layer + Signal Output + Distribution (Weeks 11-14)
+
+**Business Goal**: Transform research reports into actionable, risk-calibrated trading signals with position sizing recommendations. Distribute signals proactively via email and webhook so users don't have to remember to check.
+
+**User Stories**
+
+| ID | User Story | Priority | Acceptance Criteria |
+|----|-----------|----------|--------------------|
+| P3-US1 | As a researcher, I want AI agents to debate bull and bear cases so that I get a balanced view with challenged assumptions | Must-Have | Bull and Bear agents each produce structured arguments; Reflection Agent identifies logical gaps; 2-round debate completes in <45 seconds |
+| P3-US2 | As a researcher, I want a quantitative risk assessment so that I understand potential downside before entering a position | Must-Have | Display: 95% VaR (1-day), maximum recommended position size (% of portfolio), volatility-adjusted Kelly fraction |
+| P3-US3 | As a researcher, I want a final signal output with direction, conviction, and position size so that I can act decisively | Must-Have | Signal schema: direction (STRONG_BUY/BUY/HOLD/SELL/STRONG_SELL), conviction (0.0-1.0), suggested position size (% of portfolio), stop-loss level, key catalyst dates |
+| P3-US4 | As a researcher, I want to save tickers to a watchlist and re-run research on demand so that I can track my universe efficiently | Must-Have | Watchlist supports up to 50 tickers; one-click re-trigger research; shows last signal, conviction, and days since last update |
+| P3-US5 | As a researcher, I want to track signal accuracy over time so that I can calibrate my trust in the system | Should-Have | Accuracy dashboard: directional accuracy (% of signals that moved correctly), average return per signal, Sharpe ratio of signal-following strategy |
+| P3-US6 | As a researcher, I want a daily email digest at 7am ET summarizing any signal changes across my watchlist, so I don't have to remember to check | Must-Have | Email sent at 7am ET on each US trading day; subject line: "AI Quant: 3 signal changes today"; body lists changed signals with old → new direction, conviction delta, and link to full report |
+| P3-US7 | As a power user, I want to configure a webhook URL so my signals push to Slack/Discord/my own system | Should-Have | User can register a webhook URL in settings; system POSTs JSON payload (signal schema) to that URL on every signal change; HMAC signature header for verification |
+| P3-US8 | As a researcher, I want the system to automatically run a post-mortem 30 days after each signal so I get continuous learning without manual work | Must-Have | Nightly cron job identifies signals exactly 30 trading days old; computes realized return, alpha vs SPY, and generates one-paragraph reflection; stores result and surfaces in next research run for that ticker |
+
+**Revenue Impact**: Phase 3 is the monetization readiness gate. The push notification channel is the critical addition for engagement — converting the product from session-based research (low DAU) to habit-forming daily intelligence (high DAU). A user who receives a daily digest is 5-10x more likely to remain engaged than one who must remember to log in. A user who trusts the signal enough to act on it is a user who will pay $50-150/month.
+
+**Risk**: Poor signal accuracy (<55%) destroys trust permanently, and amplifying poor signals via push notification accelerates the trust collapse. Mitigation: conservative confidence thresholds (only push notify for signals with conviction > 0.6), explicit "insufficient data" output when agents disagree, accuracy tracking from day one, users can opt out of push for low-conviction signals.
+
+---
+
+## 5. Success Criteria & Key Performance Indicators
+
+### 5.1 Phase Gates
+
+| Phase | Gate Criteria | Measurement Method | Owner |
+|-------|--------------|--------------------|-------|
+| Phase 1 Gate | 5 beta users complete 5+ research reports each without guidance; qualitative feedback confirms AI synthesis adds value over manual research; Pattern Agent surfaces useful patterns on at least 30% of charts | User interviews + analytics (report completion rate) | Product Lead |
+| Phase 2 Gate | Backtest results correlate with user intuition (users agree that "good" backtests look good and "bad" ones look bad); <30s backtest latency consistently; Synthesis Agent demonstrably references prior backtest results when generating new reports | User survey + latency monitoring + prompt-output audit | Tech Lead |
+| Phase 3 Gate | Signal directional accuracy > 60% on 30-day forward returns across 50+ S&P 500 signals; beta users report acting on at least 1 signal per week from push notifications; first reflection-memory post-mortems have completed | Forward return tracking + user interview + email engagement metrics | Quant Lead |
+
+### 5.2 KPI Dashboard
+
+| KPI | Definition | Target | Measurement |
+|-----|-----------|--------|-------------|
+| Report Generation Latency | Time from ticker submission to rendered report (P95) | < 90 seconds | Backend logging |
+| Report Completion Rate | % of triggered reports that are fully read (scroll to bottom) | > 80% | Frontend analytics |
+| Repeat Ticker Rate | % of research requests for previously researched tickers | > 30% | Database query |
+| Pattern Agent Hit Rate | % of charts where Pattern Agent identifies a named pattern with confidence > 0.6 | 30-50% | Agent output logging |
+| Backtest Completion Latency | Time from parameter submission to rendered results (P95) | < 30 seconds | Backend logging |
+| Signal Directional Accuracy | % of signals where price moves in predicted direction within 30 days | > 60% | Forward return calculation |
+| Signal Conviction Calibration | Correlation between conviction score and actual return magnitude | > 0.3 | Statistical analysis |
+| Push Open Rate | % of daily digest emails opened by recipient | > 40% | Email service analytics |
+| Push Click-Through Rate | % of digest emails that result in click to full report | > 15% | Email service analytics |
+| Reflection Loop Closure Rate | % of signals where 30-day post-mortem is auto-generated | > 95% | Cron job logs |
+| Daily Active Users (DAU) | Unique users generating at least 1 report OR opening daily digest | 5+ (beta) | Authentication logs + email logs |
+| User Retention (Week 2) | % of Week 1 users still active in Week 2 | > 70% | Cohort analysis |
+| Net Promoter Score (NPS) | Would you recommend this to a quant-minded friend? (0-10) | > 50 | Survey at Week 16 |
+
+---
+
+## 6. Competitive Analysis
+
+### 6.1 Direct Competitors — Open-Source Multi-Agent Frameworks
+
+This category represents the most strategically relevant competitive set. These tools target the same persona with the same technical approach.
+
+| Competitor | License / Cost | Strengths | Weaknesses | Our Advantage |
+|-----------|---------------|-----------|-----------|---------------|
+| **TradingAgents** (UCLA / Tauric Research) | MIT (free) | Academic credibility (arXiv paper); 12+ LLM providers; LangGraph-based; checkpoint resume; reflection memory loop; structured Bull/Bear/Risk/Portfolio Manager debate; Docker-ready | Python install required; CLI-first UX; no integrated backtest UI; no push distribution; no SEC filing RAG; signals not position-sized | Hosted (no Python); RAG-grounded fundamentals; integrated backtest UI; Kelly/VaR-sized signals; push distribution; managed infrastructure with SLA |
+| **QuantAgent** (Stony Brook / SBU) | MIT (free) | Vision-based chart pattern recognition (Pattern + Trend agents); Flask web UI; arXiv paper; multi-provider LLM | No fundamentals analyst; no news/sentiment; no backtesting; no persistence; HFT-oriented (not swing trading) | Full analyst suite (fund + tech + news + sentiment + pattern); persistent history with reflection memory; backtesting; swing-trading focus matches persona |
+| **daily_stock_analysis** (solo OSS) | MIT (free) | Push distribution to 6+ channels (WeChat/Feishu/Telegram/Discord/Slack/Email); GitHub Actions zero-deploy model; multi-market (A/HK/US); chat agent with 15 strategies; multi-search-provider news | China-first localization; no Bull/Bear debate; no Kelly/VaR sizing; backtesting delegated to sister project; less rigorous agent architecture | Western market focus + UI; rigorous Bull/Bear/Risk pipeline; quantitative position sizing; integrated (not delegated) backtesting |
+| **OpenBB Terminal** | Free (open source) | Free, community-driven, extensive data integrations | Requires local Python installation, steep CLI learning curve, limited AI synthesis | Web-based, zero install, AI agents do the synthesis |
+
+### 6.2 Direct Competitors — Commercial AI Stock Tools
+
+| Competitor | Price | Strengths | Weaknesses | Our Advantage |
+|-----------|-------|-----------|-----------|---------------|
+| Kavout (K Score) | $49-199/mo | Quant scoring system, factor-based | Black-box scores, limited transparency, no backtesting | Transparent agent reasoning, open backtest engine, reflection memory shows track record |
+| Tickeron | $180-250/mo | AI trend predictions, pattern recognition | High false positive rate, limited fundamental analysis | Multi-agent debate reduces false positives; fundamental + technical + sentiment + pattern combined |
+| Danelfin | $17-49/mo | AI stock scoring, explainable signals | Thin analysis, limited to scoring (no deep research), no backtesting | Deep research reports with cited sources; integrated backtesting; sized signals |
+| TradingView (Pro+) | $60/mo | Best-in-class charts, large community | No AI synthesis, no automated research, manual analysis only | AI agents automate the research TradingView users do manually |
+
+### 6.3 Indirect Competitors
+
+| Competitor | Price | Strengths | Weaknesses | Our Advantage |
+|-----------|-------|-----------|-----------|---------------|
+| ChatGPT / Claude (manual) | $20/mo | General-purpose reasoning, flexible | No persistent memory, no data integration, copy-paste friction, no backtesting | Persistent history, integrated data, one-click backtesting, structured output, reflection memory |
+| Bloomberg Terminal | $25,000+/yr | Institutional data, real-time, comprehensive | Prohibitively expensive, steep learning curve, no AI synthesis | 1/1000th the cost, AI-native, faster research workflow |
+| Custom Python Scripts | Free (time cost) | Fully customizable | High maintenance, no UI, data integration overhead, not repeatable | Productionized, UI-driven, maintained infrastructure |
+
+### 6.4 Feature-Gap Matrix
+
+Legend: ✅ = ships in MVP; ⚠️ = partial / limited; ❌ = not present
+
+| Feature | Ours (MVP) | TradingAgents | QuantAgent | DSA |
+|---|---|---|---|---|
+| Fundamentals Analyst | ✅ (RAG over SEC) | ⚠️ (no RAG) | ❌ | ⚠️ |
+| Technical Analyst | ✅ | ✅ | ✅ | ✅ |
+| News Analyst | ✅ | ✅ | ❌ | ✅ |
+| Sentiment Analyst | ✅ | ✅ | ❌ | ⚠️ |
+| Vision Pattern Analyst | ✅ | ❌ | ✅ | ❌ |
+| Bull/Bear Debate | ✅ Phase 3 | ✅ | ❌ | ❌ |
+| Risk Manager / Portfolio Manager | ✅ Phase 3 (Kelly+VaR) | ✅ (qualitative) | ⚠️ | ⚠️ |
+| Position Sizing in Signal | ✅ | ❌ | ❌ | ❌ |
+| Reflection Memory Loop | ✅ | ✅ | ❌ | ❌ |
+| Integrated Backtesting | ✅ | ⚠️ | ❌ | ⚠️ (delegated) |
+| Checkpoint Persistence | ✅ | ✅ | ❌ | ❌ |
+| LLM Provider Abstraction | ✅ (Week 1) | ✅ (12+) | ✅ (4) | ✅ (10+) |
+| Push Distribution (Email) | ✅ | ❌ | ❌ | ✅ |
+| Push Distribution (Webhook) | ✅ | ❌ | ❌ | ✅ |
+| Hosted SaaS (no install) | ✅ | ❌ | ❌ | ❌ |
+| Polished Web UI | ✅ | ❌ | ⚠️ (Flask) | ✅ |
+| Watchlist with re-trigger | ✅ | ❌ | ❌ | ✅ |
+| Signal accuracy tracking | ✅ | ⚠️ | ❌ | ❌ |
+
+### 6.5 Competitive Positioning Map
+
+```
+                    HIGH AI SYNTHESIS
+                           |
+         AI Quant Terminal | ◄── (Our Position: hosted + integrated + sized)
+                  (MVP)    |
+                           |     TradingAgents (OSS, CLI, no hosting)
+                           |     ●
+                           |        QuantAgent (vision, no fundamentals)
+                           |        ●
+     LOW COST ─────────────+───────────── HIGH COST
+            ●              |              Kavout, Tickeron (black-box,
+       DSA, OpenBB         |              narrow AI, expensive)
+       (OSS, push, no      |              ●
+       Western polish)     |
+                           |              Bloomberg
+                           |              ● (if they add AI)
+                    LOW AI SYNTHESIS
+```
+
+### 6.6 Positioning Statement
+
+"For sophisticated retail investors and solo quants who want institutional-quality multi-agent research but don't want to maintain Python environments, debug agent dependencies, or build their own backtesting and notification infrastructure, **AI Quant Research Terminal** is the hosted, polished alternative to open-source frameworks like TradingAgents and QuantAgent — with RAG-grounded SEC fundamentals, integrated backtesting, Kelly/VaR-sized signals, and daily push distribution that those frameworks do not provide."
+
+---
+
+## 7. Monetization Strategy (Post-MVP)
+
+### 7.1 Pricing Tiers (Planned for v2)
+
+| Tier | Price | Features | Target Segment |
+|------|-------|----------|----------------|
+| Free | $0/month | 5 research reports/month, basic backtesting, 1 strategy, no push notifications | Trial users, casual investors |
+| Pro | $79/month | Unlimited research, all strategies, debate agents, watchlist (50 tickers), daily email digest, vision pattern agent | Active retail investors, newsletter writers |
+| Quant | $199/month | Everything in Pro + custom strategy builder, API access, priority LLM (faster reports), webhook push, multi-LLM provider routing, export to CSV/PDF | Professional quant researchers, small hedge funds |
+| Enterprise | Custom | Multi-user, SSO, custom data sources, dedicated support, SLA | RIAs, family offices, prop trading firms |
+
+### 7.2 Unit Economics (Projected Month 12)
+
+| Metric | Value | Notes |
+|--------|-------|-------|
+| Average Revenue Per User (ARPU) | $95/month | Blended across Pro ($79) and Quant ($199) tiers |
+| Cost of Goods Sold (COGS) per user | $40/month | Claude API (~$25) + Vision API (~$5) + infrastructure (~$10) |
+| Gross Margin | 58% | Healthy for SaaS with LLM costs |
+| Target Payback Period | < 6 months | Based on $50 CAC (organic + content marketing) |
+| Target LTV:CAC Ratio | > 3:1 | Minimum for sustainable growth |
+| Engagement-driven retention uplift | +10-15% | Daily email digest drives higher retention vs. session-only baseline |
+
+---
+
+## 8. Risk Assessment & Mitigation
+
+### 8.1 Product Risks
+
+| Risk | Likelihood | Impact | Mitigation Strategy |
+|------|-----------|--------|-------------------|
+| LLM hallucination produces incorrect financial data | Medium | Critical | Source attribution in all reports; RAG grounding in SEC filings; human review of first 50 reports; Pattern Agent grounds claims in actual chart imagery |
+| Report generation latency exceeds 90 seconds | Medium | High | Streaming partial results; model routing (Haiku for extraction, Sonnet for synthesis); caching layer; checkpoint resume avoids restart cost |
+| Signal accuracy below 55% (worse than coin flip) | Medium | Critical | Conservative confidence thresholds; only emit signals with >0.6 conviction; accuracy tracking from day one; reflection memory makes accuracy visible to users |
+| Backtest overfitting produces misleading results | High | Medium | Enforce 3-year minimum backtest; Monte Carlo warnings; out-of-sample metrics display |
+| Beta users abandon after initial novelty | Medium | High | Daily email digest creates habit; watchlist creates engagement; report history shows evolving thesis |
+| Push notification fatigue | Medium | Medium | Only push for high-conviction signals; user-configurable thresholds; max 1 digest per day |
+| Pattern Agent produces false positives | Medium | Medium | Confidence threshold (0.6+) before surfacing pattern; explicit "no clear pattern" output is valid; A/B test against ground-truth labeled charts |
+
+### 8.2 Technical Risks
+
+| Risk | Likelihood | Impact | Mitigation Strategy |
+|------|-----------|--------|-------------------|
+| Alpaca API rate limits or downtime | Medium | High | yfinance fallback; request queuing with exponential backoff; local data cache (DuckDB) |
+| Claude API costs exceed budget | Medium | High | Model routing (Haiku for 60% of tasks); semantic caching; token budget enforcement per agent; LLM provider abstraction allows failover to OpenAI/Gemini |
+| LLM provider lock-in / pricing change | Medium | High | Provider abstraction in Week 1; fallback chain Anthropic → OpenAI → Google; quarterly cost-per-provider review |
+| SEC EDGAR filing parsing errors | Medium | Medium | Multiple parsing libraries (edgartools, sec-api); manual fallback for complex filings; error logging |
+| DuckDB performance degrades with data growth | Low | Medium | Archive old data to Parquet; database compaction weekly; plan ClickHouse migration at 100K+ reports |
+| Vision API cost spike | Medium | Medium | Cache rendered charts; only re-run Pattern Agent if price has moved >2% since last analysis; budget alert at $5/day |
+| Email delivery failures (spam folder) | Medium | Medium | Use Resend.com (purpose-built); SPF/DKIM/DMARC setup; track bounce/spam rates; in-app fallback for failed deliveries |
+| Reflection job runs unbounded | Low | Medium | Hard cap on post-mortem jobs per nightly run (100); failed jobs retry max 3x then archive |
+
+### 8.3 Market Risks
+
+| Risk | Likelihood | Impact | Mitigation Strategy |
+|------|-----------|--------|-------------------|
+| TradingAgents adds integrated backtest UI and hosted offering | Medium | High | Speed-to-market; focus on hosted polish + SEC RAG + sized signals; build brand around signal-accuracy track record (defensible because it requires history) |
+| A fork of TradingAgents launches as a hosted SaaS | Medium | Medium | Our reflection memory + accuracy tracking compound over time; brand + UX moat; first-mover advantage on hosted multi-agent |
+| Bloomberg or TradingView launches AI research feature | Low | High | Speed-to-market advantage; focus on quant-specific features they won't build; open-source community engagement |
+| Regulatory scrutiny of AI-generated investment advice | Medium | Medium | Clear disclaimers ("for research only, not investment advice"); no direct trade execution; audit logs |
+| LLM API providers raise prices significantly | Medium | Medium | Abstract LLM interface (swappable providers — Week 1); local inference migration path; cost optimization layer |
+
+---
+
+## 9. Go-to-Market Strategy
+
+### 9.1 Beta Program (Weeks 12-16)
+
+**Target**: 5-10 "design partner" beta users who match the Alex Chen persona, with explicit recruitment from users who have already tried open-source multi-agent frameworks.
+
+**Recruitment Channels**
+
+1. **Quantitative finance subreddits** (r/algotrading, r/quantfinance): Post product teaser, invite engaged commenters; specifically target users who have commented on TradingAgents/QuantAgent threads.
+2. **Financial Twitter/X**: Target accounts with 1K-10K followers who post research threads.
+3. **Newsletter writers**: Offer free access in exchange for honest review in their newsletter.
+4. **Personal network**: Former colleagues in finance, quant Discord communities.
+5. **TradingAgents GitHub stargazers**: Cold outreach to high-signal stargazers offering free Pro tier in exchange for comparative feedback.
+
+**Beta Program Structure**
+
+- **Week 12-13**: Onboard 5 users, observe usage patterns, collect qualitative feedback.
+- **Week 14-15**: Iterate based on feedback, onboard 5 additional users.
+- **Week 16**: Structured NPS survey, analyze signal accuracy against forward returns.
+
+### 9.2 Launch Strategy (Month 5-6)
+
+| Channel | Tactic | Expected Outcome |
+|---------|--------|-----------------|
+| Product Hunt | Launch with quant/finance positioning | 500+ upvotes, 2K signups |
+| Hacker News | "Show HN" post with technical depth and honest comparison to TradingAgents | Front page, 5K+ visits |
+| Reddit | r/algotrading AMA with founder | 50K+ impressions, 500 signups |
+| Content SEO | Publish 2 research reports per week as blog posts; publish quarterly "AI Quant Accuracy Report" showing track record (defensible advantage) | Organic search traffic, backlink building |
+| Newsletter Partnerships | Sponsor 3-5 quant/finance newsletters | Targeted reach to persona match |
+| Comparative content | Honest "TradingAgents vs Our Product" comparison blog post (good faith, not slander); demonstrates technical credibility | Captures search traffic from competitor brand queries |
+
+---
+
+## 10. Borrowed Concepts Attribution
+
+Per the project's research-and-build methodology, the MVP incorporates four concepts from open-source competitors. The concepts themselves are not copyrightable; the implementations are entirely original. Attribution is recorded here for engineering team and stakeholder clarity:
+
+| Concept | Source | Where Implemented |
+|---------|--------|-----------------------------------|
+| Vision-based chart pattern recognition | QuantAgent (Xiong et al., 2025, arXiv:2509.09995) | Phase 1 Pattern Agent |
+| Reflection memory loop with realized return feedback | TradingAgents (Xiao et al., 2024, arXiv:2412.20138) | Phase 1 Reflection Agent + Phase 3 Nightly Post-Mortem Job |
+| LangGraph checkpoint persistence | TradingAgents v0.2.4 release notes | Phase 1 architecture |
+| Push-notification distribution (email/webhook) | daily_stock_analysis (ZhuLinsen, GitHub) | Phase 3 Daily Email Digest + Webhook Push |
+
+### 10.1 Concepts Considered and Deliberately Rejected
+
+| Concept | Source | Rejection Rationale |
+|---------|--------|---------------------|
+| GitHub Actions zero-deploy distribution model | daily_stock_analysis | Brilliant for OSS, but incompatible with hosted SaaS monetization. Revisit if open-sourcing a community edition. |
+| Conversational chat/agent strategy interface | daily_stock_analysis `/chat` | Distracts from the core "ticker in → report out" loop. Could be Phase 4+. |
+| Multi-language UI (en/zh/zh-TW) | daily_stock_analysis | MVP persona is English-speaking US retail/quant. Adds 2-3 weeks. v3 if expanding to APAC. |
+| Multi-market support (A-shares, HK) | daily_stock_analysis | US equities are a deep enough market for MVP. Adds 4-6 weeks of data integration. v2-v3. |
+| Trend channel auto-fitting as separate agent | QuantAgent | Folded into Pattern Agent's responsibility instead of separate agent. Reduces agent count and synthesis complexity. |
+| Multi-round debate (3+ rounds) | TradingAgents (configurable) | Single Bull/Bear/Reflection round is sufficient and faster. Add multi-round only if accuracy plateaus. |
+| Per-user persistent decision log (markdown file) | TradingAgents `~/.tradingagents/memory/` | We use DuckDB instead — relational queries are far more useful for the reflection-injection prompts than markdown grep. |
+| Portfolio Manager approve/reject gate before signal emit | TradingAgents | Our conviction-threshold + risk-override logic plays this role implicitly. Adding an explicit PM agent is duplicative latency. |
+
+---
+
+## 11. Glossary (Business Terms)
+
+| Term | Definition |
+|------|-----------|
+| Acted-On Signal | A signal that the user clicks through from a push notification and engages with (watchlist add, marks as trading, re-runs research) within 7 days |
+| Backtest | Simulation of a trading strategy against historical data to assess performance |
+| Conviction Score | A 0.0-1.0 measure of confidence in a directional signal |
+| Directional View | The agent system's overall recommendation: STRONG_BUY, BUY, HOLD, SELL, or STRONG_SELL |
+| Kelly Criterion | A formula for determining optimal position sizing based on edge and odds |
+| MVP | Minimum Viable Product — the 14-week Phase 1-3 delivery |
+| Post-Mortem | Automated 30-day forward review of a signal's accuracy and lessons learned |
+| Reflection Memory | The loop by which past signal outcomes feed back into future agent prompts |
+| Synthesis Report | The unified output combining all analyst agent assessments |
+| VaR | Value at Risk — maximum expected loss at a given confidence level |
+| Watchlist | User-curated list of up to 50 tickers tracked for daily signal changes |
+
+---
+
+**End of Business Requirements Document — v3.0**
+
+This BRD defines the business case, scope, success criteria, and competitive positioning for the AI Quant Research Terminal MVP. For technical specifications including data models, API endpoints, agent prompts, deployment architecture, and detailed implementation specs, refer to the companion Product Requirements Document (PRD v3.0).

@@ -1,0 +1,1957 @@
+# AI Quant Research Terminal
+## Product Requirements Document (PRD)
+
+**Version**: 3.0 (Standalone — combines v1.0 baseline with v2.0 competitive-intelligence revisions)
+**Date**: 2026-05-19
+**Status**: Final for Review
+**Author**: AI Systems Architect
+**Classification**: Internal — MVP Planning
+**Companion Document**: Business Requirements Document (BRD v3.0)
+
+### Document History
+
+| Version | Date | Summary |
+|---------|------|---------|
+| 1.0 | 2025-01-09 | Initial PRD draft. Four-agent pipeline, simple sequential architecture, single LLM provider, no push distribution. |
+| 2.0 | 2026-05-19 | Added Pattern Agent (vision), Reflection Agent + Post-Mortem job, checkpoint persistence, LLM abstraction, push distribution. Referenced v1.0 for unchanged sections. |
+| **3.0** | **2026-05-19** | **Merged into standalone document. All v1.0 content inlined; no back-references. Final form.** |
+
+---
+
+## 1. Product Architecture Overview
+
+### 1.1 System Context
+
+The system consists of seven logical layers:
+
+1. **Presentation Layer**: Next.js frontend (research input, single-page report view, backtest dashboard, watchlist page, settings, email digest templates).
+2. **API Layer**: FastAPI backend (REST endpoints, async request handling, validation, rate limiting).
+3. **Agent Layer**: LangGraph orchestration (parallel analyst execution, debate mechanism, synthesis, checkpoint persistence).
+4. **Quant Layer**: VectorBT backtesting, TA-Lib indicators, risk calculations (Kelly, VaR, ATR-based stops).
+5. **Data Layer**: Multi-source ingestion (Alpaca, EDGAR, NewsAPI, Reddit, yfinance), DuckDB local storage, ChromaDB embeddings.
+6. **Distribution Layer**: APScheduler cron jobs (nightly post-mortem, daily digest), Resend.com email delivery, webhook dispatcher with HMAC signing.
+7. **LLM Abstraction Layer**: Provider-agnostic interface with Anthropic primary, OpenAI/Google fallback, structured-output handling, cost telemetry.
+
+### 1.2 High-Level Data Flow
+
+```
+User → Next.js UI → FastAPI → LangGraph (5 parallel analysts + reflection)
+                                 ↓
+                          DuckDB persistence + ChromaDB RAG
+                                 ↓
+                          Synthesis Agent → Report
+                                 ↓
+            Phase 2: VectorBT backtest (on demand)
+                                 ↓
+            Phase 3: Bull/Bear debate → Risk Agent → Signal
+                                 ↓
+                          Distribution: Email digest + webhook
+                                 ↓
+            Nightly: Post-mortem job (30 trading days later)
+                                 ↓
+                          Reflection memory feeds next research run
+```
+
+### 1.3 Technology Stack
+
+| Component | Technology | Version | Justification |
+|-----------|-----------|---------|---------------|
+| **Frontend Framework** | Next.js | 14+ (App Router) | SSR for SEO, React ecosystem, Vercel deployment |
+| **UI Components** | Tailwind CSS + shadcn/ui | 3.4+ | Rapid UI development, accessible components |
+| **State Management** | Zustand | 4.4+ | Lightweight, TypeScript-first |
+| **Charts (client)** | Recharts + lightweight-charts | Latest | Recharts for metrics, TradingView charts for price action |
+| **Chart Rendering (server)** | Plotly Python | Latest | Render K-line charts server-side as PNG for vision input |
+| **Backend Framework** | FastAPI | 0.104+ | Async-native, auto-generated OpenAPI docs, Pydantic validation |
+| **Agent Framework** | LangGraph | 0.2+ | State machine orchestration, checkpoint/resume, parallel execution |
+| **LLM SDK** | LangChain + Anthropic SDK + OpenAI SDK | Latest | Tool calling, structured output, model abstraction |
+| **LLM Abstraction** | Custom (litellm-inspired) | Custom | Provider-agnostic interface; Anthropic primary, OpenAI/Google fallback |
+| **Embeddings** | OpenAI text-embedding-3-small | Latest | Cost-effective, high-quality for financial text |
+| **Vector DB** | ChromaDB | 0.4+ | Pure Python, zero-config, embeddable |
+| **Time-Series DB** | DuckDB | 0.9+ | In-process, analytical queries, Parquet integration |
+| **Backtesting** | VectorBT | 0.27+ | 100-300x faster than alternatives, Numba/Rust acceleration |
+| **Technical Indicators** | TA-Lib + pandas-ta | Latest | Industry standard, 150+ indicators |
+| **Sentiment Analysis** | VADER (NLTK) | Latest | Financial-domain tuned, rule-based (no LLM cost) |
+| **Data — Prices** | Alpaca-py + yfinance | Latest | Institutional API + free fallback |
+| **Data — SEC** | edgartools | Latest | Modern EDGAR parser with caching |
+| **Data — News** | NewsAPI-python | Latest | 100 requests/day free tier |
+| **Data — Reddit** | PRAW | 7.7+ | Official Reddit API wrapper |
+| **Validation** | Pydantic v2 | 2.5+ | Runtime type validation, JSON schema generation |
+| **Testing** | pytest + pytest-asyncio | 7.4+ | Async test support, fixtures |
+| **Email** | Resend.com SDK | Latest | Purpose-built transactional email; React Email templates |
+| **Job Scheduler** | APScheduler | 3.10+ | In-process cron for nightly post-mortem + daily digest |
+| **Checkpoint Storage** | SQLite (LangGraph default) | Latest | Per-ticker checkpoint database; survives crashes |
+| **Deployment** | Docker + Railway.app / EC2 | Latest | Simple containerized deployment |
+| **Monitoring** | Loguru (logging) + Sentry | Latest | Structured logging, error tracking |
+
+---
+
+## 2. Data Model & Schema
+
+### 2.1 Pydantic Models — Complete Specification
+
+```python
+# research_report.py — Complete Pydantic models for the system
+
+from pydantic import BaseModel, Field
+from typing import Literal, Optional
+from datetime import datetime
+
+
+# === ANALYST AGENT OUTPUTS ===
+
+class FundamentalAnalysis(BaseModel):
+    """Output from Fundamental Analyst Agent"""
+    revenue_growth_3yr: str = Field(description="Annual revenue growth trend, e.g., '15% CAGR'")
+    margin_trend: str = Field(description="Gross and operating margin trajectory")
+    debt_to_equity: float = Field(description="Latest debt-to-equity ratio")
+    free_cash_flow: str = Field(description="FCF trend and quality")
+    competitive_position: str = Field(description="2-3 sentence competitive moat assessment")
+    red_flags: list[str] = Field(default_factory=list, description="List of fundamental concerns")
+    source_filings: list[str] = Field(description="Source 10-K/10-Q accession numbers")
+    confidence: int = Field(ge=1, le=10, description="Analyst confidence 1-10")
+
+
+class TechnicalAnalysis(BaseModel):
+    """Output from Technical Analyst Agent"""
+    trend: Literal["bullish", "bearish", "sideways"] = Field(description="Primary trend direction")
+    rsi_14: float = Field(ge=0, le=100, description="14-day RSI value")
+    macd_signal: Literal["bullish", "bearish", "neutral"] = Field(description="MACD crossover status")
+    support_level: float = Field(description="Nearest support price level")
+    resistance_level: float = Field(description="Nearest resistance price level")
+    volume_trend: Literal["increasing", "decreasing", "neutral"] = Field(description="Volume pattern")
+    key_pattern: Optional[str] = Field(description="Notable chart pattern if detected via indicators")
+    confidence: int = Field(ge=1, le=10, description="Analyst confidence 1-10")
+
+
+class NewsAnalysis(BaseModel):
+    """Output from News Analyst Agent"""
+    headline_count_7d: int = Field(description="Number of headlines in past 7 days")
+    dominant_sentiment: Literal["positive", "negative", "mixed"] = Field(description="Overall news tone")
+    key_topics: list[str] = Field(description="Top 3 recurring themes")
+    analyst_actions: list[str] = Field(default_factory=list, description="Recent upgrades/downgrades")
+    material_events: list[str] = Field(default_factory=list, description="Events that could move price")
+    confidence: int = Field(ge=1, le=10, description="Analyst confidence 1-10")
+
+
+class SentimentAnalysis(BaseModel):
+    """Output from Sentiment Analyst Agent"""
+    reddit_mentions_7d: int = Field(description="Reddit mentions in past 7 days")
+    reddit_sentiment: float = Field(ge=-1, le=1, description="VADER compound score")
+    trending_phrases: list[str] = Field(description="Frequently mentioned phrases")
+    social_momentum: Literal["accelerating", "decelerating", "stable"] = Field(description="Buzz trajectory")
+    confidence: int = Field(ge=1, le=10, description="Analyst confidence 1-10")
+
+
+class PatternAnalysis(BaseModel):
+    """Output from Vision-Based Pattern Agent"""
+    detected_pattern: Optional[str] = Field(
+        description="Name of detected pattern (e.g., 'head_and_shoulders', 'double_top', "
+                    "'ascending_channel', 'symmetrical_triangle') or None if no clear pattern"
+    )
+    pattern_confidence: float = Field(ge=0.0, le=1.0, description="Confidence in detection")
+    pattern_implication: Literal["bullish", "bearish", "neutral", "unclear"]
+    key_levels: dict = Field(
+        description="Dict of key price levels, e.g., {'neckline': 150.0, 'left_shoulder': 165.0, "
+                    "'head': 175.0, 'right_shoulder': 163.0}"
+    )
+    trend_channel: Optional[dict] = Field(
+        description="If channel detected: {'upper_slope': 0.5, 'lower_slope': 0.45, "
+                    "'channel_width_pct': 0.08}"
+    )
+    chart_image_url: str = Field(description="URL to rendered chart image used for vision analysis")
+    rationale: str = Field(max_length=400, description="100-word explanation of pattern identification")
+    confidence: int = Field(ge=1, le=10, description="Analyst confidence 1-10")
+
+
+# === REFLECTION MEMORY MODELS ===
+
+class HistoricalSignalRecall(BaseModel):
+    """A past signal on this ticker, surfaced for context"""
+    signal_id: str
+    generated_at: datetime
+    direction: Literal["STRONG_BUY", "BUY", "HOLD", "SELL", "STRONG_SELL"]
+    conviction: float
+    days_since: int
+
+
+class PostMortem(BaseModel):
+    """30-day forward post-mortem on a signal"""
+    signal_id: str
+    ticker: str
+    original_direction: Literal["STRONG_BUY", "BUY", "HOLD", "SELL", "STRONG_SELL"]
+    original_conviction: float
+    realized_return_pct: float = Field(description="Actual return % over 30 trading days following signal")
+    spy_return_pct: float = Field(description="SPY return % over the same period (benchmark)")
+    alpha_pct: float = Field(description="realized_return_pct - spy_return_pct")
+    directional_correct: bool = Field(description="True if price moved in predicted direction")
+    reflection_narrative: str = Field(
+        max_length=600,
+        description="One-paragraph reflection: what the agents got right, what they missed, "
+                    "what to weight differently next time"
+    )
+    generated_at: datetime
+
+
+# === SYNTHESIS REPORT ===
+
+class SynthesisReport(BaseModel):
+    """Final unified research report"""
+    ticker: str = Field(description="Stock ticker symbol")
+    generated_at: datetime = Field(description="Report generation timestamp")
+    directional_view: Literal["STRONG_BUY", "BUY", "HOLD", "SELL", "STRONG_SELL"]
+    conviction_score: float = Field(ge=0.0, le=1.0, description="Confidence in directional view")
+    key_catalysts: list[str] = Field(max_length=3, description="Upcoming events/data to monitor")
+    risk_flags: list[str] = Field(max_length=3, description="Key risks that could invalidate thesis")
+    fundamental_summary: str = Field(max_length=500, description="150-word fundamental assessment")
+    technical_summary: str = Field(max_length=500, description="150-word technical assessment")
+    sentiment_summary: str = Field(max_length=500, description="150-word sentiment assessment")
+    pattern_summary: str = Field(max_length=500, description="Pattern Agent finding (visual analysis)")
+    reflection_context: Optional[str] = Field(
+        description="Brief narrative on what past predictions on this ticker showed; "
+                    "surfaces from PostMortem records"
+    )
+    historical_signals: list[HistoricalSignalRecall] = Field(
+        default_factory=list,
+        description="Up to 3 most recent prior signals on this ticker"
+    )
+    synthesis_rationale: str = Field(max_length=800, description="200-word synthesis explaining directional view")
+    analyst_outputs: dict = Field(description="Raw outputs from all 5 analyst agents")
+    backtest_context: Optional[dict] = Field(
+        description="Most recent backtest result for this ticker, if any, injected into Synthesis prompt"
+    )
+    generation_latency_ms: int = Field(description="Total report generation time in milliseconds")
+    checkpoint_resumed: bool = Field(
+        default=False,
+        description="True if this report resumed from a checkpoint rather than running fresh"
+    )
+
+
+# === BACKTEST MODELS ===
+
+class BacktestParameters(BaseModel):
+    """User-configurable backtest parameters"""
+    ticker: str = Field(description="Stock ticker symbol")
+    strategy_type: Literal["momentum"] = Field(default="momentum", description="Strategy family")
+    lookback_months: int = Field(default=12, ge=1, le=24, description="Momentum lookback period")
+    holding_days: int = Field(default=20, ge=5, le=60, description="Position holding period")
+    entry_threshold: float = Field(default=0.0, ge=-0.5, le=0.5, description="Return threshold for entry")
+    start_date: Optional[str] = Field(description="Backtest start date (YYYY-MM-DD)")
+    end_date: Optional[str] = Field(description="Backtest end date (YYYY-MM-DD)")
+    initial_capital: float = Field(default=100000, ge=10000, le=10000000)
+
+
+class BacktestResult(BaseModel):
+    """Backtest execution results"""
+    parameters: BacktestParameters
+    total_return: float = Field(description="Strategy total return (%)")
+    annualized_return: float = Field(description="CAGR (%)")
+    sharpe_ratio: float = Field(description="Risk-adjusted return")
+    sortino_ratio: float = Field(description="Downside risk-adjusted return")
+    max_drawdown: float = Field(description="Maximum peak-to-trough decline (%)")
+    win_rate: float = Field(ge=0, le=1, description="% of profitable trades")
+    profit_factor: float = Field(description="Gross profit / gross loss")
+    num_trades: int = Field(description="Total number of trades")
+    avg_trade_return: float = Field(description="Average return per trade (%)")
+    equity_curve: list[dict] = Field(description="Portfolio value over time for charting")
+    benchmark_return: float = Field(description="Buy-and-hold return over same period (%)")
+    outperformance: float = Field(description="Strategy return minus benchmark (%)")
+    execution_time_ms: int = Field(description="Backtest compute time")
+
+
+# === SIGNAL OUTPUT ===
+
+class SignalOutput(BaseModel):
+    """Final trading signal with risk calibration"""
+    ticker: str
+    generated_at: datetime
+    direction: Literal["STRONG_BUY", "BUY", "HOLD", "SELL", "STRONG_SELL"]
+    conviction: float = Field(ge=0.0, le=1.0, description="Signal confidence")
+    suggested_position_size: float = Field(ge=0, le=0.25, description="Recommended % of portfolio")
+    stop_loss_pct: float = Field(description="Suggested stop-loss as % below entry")
+    take_profit_pct: float = Field(description="Suggested take-profit as % above entry")
+    var_95_1d: float = Field(description="95% 1-day Value at Risk (% of position)")
+    kelly_fraction: float = Field(ge=0, le=1, description="Full Kelly optimal fraction")
+    key_catalysts: list[str] = Field(max_length=3, description="Events to monitor")
+    risk_flags: list[str] = Field(max_length=3, description="Key risks")
+    debate_transcript: Optional[str] = Field(description="Bull/Bear debate summary")
+    rationale: str = Field(description="Detailed signal rationale")
+
+
+# === WATCHLIST & NOTIFICATIONS ===
+
+class WatchlistItem(BaseModel):
+    """User watchlist entry"""
+    ticker: str
+    added_at: datetime
+    last_research_at: Optional[datetime]
+    last_signal: Optional[SignalOutput]
+    notes: Optional[str]
+
+
+class NotificationPreferences(BaseModel):
+    """User preferences for push distribution"""
+    email_enabled: bool = True
+    email_address: str
+    digest_time_local: str = Field(default="07:00", description="Local time HH:MM for daily digest")
+    timezone: str = Field(default="America/New_York")
+    min_conviction_for_alert: float = Field(default=0.6, ge=0.0, le=1.0)
+    only_watchlist: bool = Field(default=True, description="Only notify for watchlist tickers")
+    webhook_url: Optional[str] = Field(description="Optional webhook for push to Slack/Discord/custom")
+    webhook_secret: Optional[str] = Field(description="HMAC signing secret for webhook payloads")
+```
+
+### 2.2 Database Schema (DuckDB)
+
+```sql
+-- Complete DuckDB schema for local persistence
+
+CREATE TABLE IF NOT EXISTS research_reports (
+    id INTEGER PRIMARY KEY,
+    ticker VARCHAR(10) NOT NULL,
+    directional_view VARCHAR(20) NOT NULL,
+    conviction_score DOUBLE NOT NULL,
+    key_catalysts VARCHAR[] NOT NULL,
+    risk_flags VARCHAR[] NOT NULL,
+    fundamental_summary TEXT NOT NULL,
+    technical_summary TEXT NOT NULL,
+    sentiment_summary TEXT NOT NULL,
+    pattern_summary TEXT,
+    reflection_context TEXT,
+    synthesis_rationale TEXT NOT NULL,
+    raw_analyst_outputs JSON NOT NULL,
+    backtest_context JSON,
+    generation_latency_ms INTEGER NOT NULL,
+    checkpoint_resumed BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS backtest_results (
+    id INTEGER PRIMARY KEY,
+    ticker VARCHAR(10) NOT NULL,
+    strategy_type VARCHAR(50) NOT NULL,
+    lookback_months INTEGER NOT NULL,
+    holding_days INTEGER NOT NULL,
+    entry_threshold DOUBLE NOT NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    total_return DOUBLE NOT NULL,
+    sharpe_ratio DOUBLE NOT NULL,
+    max_drawdown DOUBLE NOT NULL,
+    win_rate DOUBLE NOT NULL,
+    num_trades INTEGER NOT NULL,
+    benchmark_return DOUBLE NOT NULL,
+    outperformance DOUBLE NOT NULL,
+    execution_time_ms INTEGER NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS signals (
+    id INTEGER PRIMARY KEY,
+    ticker VARCHAR(10) NOT NULL,
+    direction VARCHAR(20) NOT NULL,
+    conviction DOUBLE NOT NULL,
+    suggested_position_size DOUBLE NOT NULL,
+    stop_loss_pct DOUBLE NOT NULL,
+    take_profit_pct DOUBLE NOT NULL,
+    var_95_1d DOUBLE NOT NULL,
+    kelly_fraction DOUBLE NOT NULL,
+    key_catalysts VARCHAR[] NOT NULL,
+    risk_flags VARCHAR[] NOT NULL,
+    debate_transcript TEXT,
+    rationale TEXT NOT NULL,
+    report_id INTEGER REFERENCES research_reports(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS watchlist (
+    ticker VARCHAR(10) PRIMARY KEY,
+    notes TEXT,
+    added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    last_research_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS pattern_analyses (
+    id INTEGER PRIMARY KEY,
+    report_id INTEGER NOT NULL REFERENCES research_reports(id),
+    ticker VARCHAR(10) NOT NULL,
+    detected_pattern VARCHAR(50),
+    pattern_confidence DOUBLE,
+    pattern_implication VARCHAR(20),
+    key_levels JSON,
+    trend_channel JSON,
+    chart_image_path VARCHAR(500),
+    rationale TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS post_mortems (
+    id INTEGER PRIMARY KEY,
+    signal_id INTEGER NOT NULL REFERENCES signals(id),
+    ticker VARCHAR(10) NOT NULL,
+    original_direction VARCHAR(20) NOT NULL,
+    original_conviction DOUBLE NOT NULL,
+    realized_return_pct DOUBLE NOT NULL,
+    spy_return_pct DOUBLE NOT NULL,
+    alpha_pct DOUBLE NOT NULL,
+    directional_correct BOOLEAN NOT NULL,
+    reflection_narrative TEXT NOT NULL,
+    generated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS notification_preferences (
+    user_id VARCHAR(50) PRIMARY KEY,
+    email_enabled BOOLEAN DEFAULT TRUE,
+    email_address VARCHAR(200) NOT NULL,
+    digest_time_local VARCHAR(5) DEFAULT '07:00',
+    timezone VARCHAR(50) DEFAULT 'America/New_York',
+    min_conviction_for_alert DOUBLE DEFAULT 0.6,
+    only_watchlist BOOLEAN DEFAULT TRUE,
+    webhook_url VARCHAR(500),
+    webhook_secret VARCHAR(200),
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS notification_log (
+    id INTEGER PRIMARY KEY,
+    user_id VARCHAR(50) NOT NULL,
+    notification_type VARCHAR(20) NOT NULL,  -- 'digest', 'webhook'
+    delivery_status VARCHAR(20) NOT NULL,    -- 'sent', 'failed', 'bounced'
+    payload JSON NOT NULL,
+    error_message TEXT,
+    sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Indexes for performance
+CREATE INDEX idx_reports_ticker ON research_reports(ticker);
+CREATE INDEX idx_reports_created ON research_reports(created_at DESC);
+CREATE INDEX idx_signals_ticker ON signals(ticker);
+CREATE INDEX idx_signals_created ON signals(created_at DESC);
+CREATE INDEX idx_backtests_ticker ON backtest_results(ticker);
+CREATE INDEX idx_postmortems_ticker ON post_mortems(ticker);
+CREATE INDEX idx_postmortems_signal ON post_mortems(signal_id);
+CREATE INDEX idx_patterns_ticker ON pattern_analyses(ticker);
+CREATE INDEX idx_notifications_user ON notification_log(user_id, sent_at DESC);
+```
+
+---
+
+## 3. API Specifications
+
+### 3.1 REST API Endpoints — Complete List
+
+| Method | Endpoint | Description | Request Body | Response |
+|--------|----------|-------------|-------------|----------|
+| **Research** | | | | |
+| POST | `/api/v1/research` | Trigger research workflow for a ticker | `{"ticker": "AAPL", "include_sentiment": true}` | `SynthesisReport` JSON + `report_id` |
+| GET | `/api/v1/research/{report_id}` | Retrieve a specific research report | — | `SynthesisReport` JSON |
+| GET | `/api/v1/research/history` | List all research reports | Query: `?ticker=AAPL&limit=20` | Paginated list of report summaries |
+| POST | `/api/v1/research/{report_id}/checkpoint/resume` | Manually resume a checkpointed pipeline | — | `SynthesisReport` |
+| **Backtesting** | | | | |
+| POST | `/api/v1/backtest` | Run backtest for a ticker | `BacktestParameters` JSON | `BacktestResult` JSON + `backtest_id` |
+| GET | `/api/v1/backtest/{backtest_id}` | Retrieve backtest results | — | `BacktestResult` JSON |
+| POST | `/api/v1/backtest/grid` | Run parameter grid search | `{"ticker": "AAPL", "param1": "lookback_months", "values1": [3,6,12], "param2": "holding_days", "values2": [10,20]}` | Heatmap data + best parameters |
+| **Signals** | | | | |
+| POST | `/api/v1/signal` | Generate trading signal for a ticker | `{"ticker": "AAPL", "include_debate": true}` | `SignalOutput` JSON |
+| GET | `/api/v1/signal/latest` | Get latest signal for ticker | Query: `?ticker=AAPL` | `SignalOutput` JSON or 404 |
+| GET | `/api/v1/signal/accuracy` | Get signal accuracy metrics | Query: `?ticker=AAPL&days_forward=30` | Accuracy stats JSON |
+| **Watchlist** | | | | |
+| POST | `/api/v1/watchlist` | Add ticker to watchlist | `{"ticker": "AAPL", "notes": "AI leader"}` | `WatchlistItem` JSON |
+| DELETE | `/api/v1/watchlist/{ticker}` | Remove ticker from watchlist | — | 204 No Content |
+| GET | `/api/v1/watchlist` | List all watchlist items | — | List of `WatchlistItem` JSON |
+| POST | `/api/v1/watchlist/{ticker}/research` | Re-trigger research for watchlist item | — | `SynthesisReport` JSON |
+| **Post-Mortems** | | | | |
+| GET | `/api/v1/postmortems/{ticker}` | Get post-mortem history for a ticker | — | List of `PostMortem` |
+| GET | `/api/v1/postmortems/recent` | Get all recent post-mortems (last 30 days) | Query: `?limit=20` | Paginated list |
+| **Notifications** | | | | |
+| POST | `/api/v1/notifications/preferences` | Update notification preferences | `NotificationPreferences` JSON | Updated prefs |
+| GET | `/api/v1/notifications/preferences` | Get current notification preferences | — | `NotificationPreferences` |
+| POST | `/api/v1/notifications/test-digest` | Send a test digest email immediately | `{"email": "..."}` | `{"sent": true}` |
+| POST | `/api/v1/notifications/test-webhook` | Send a test payload to configured webhook | — | `{"status_code": 200, "response_body": "..."}` |
+| GET | `/api/v1/notifications/log` | Recent notification delivery log | Query: `?limit=50` | List of delivery records |
+| **Accuracy Dashboard** | | | | |
+| GET | `/api/v1/accuracy/dashboard` | Aggregate signal accuracy metrics | Query: `?days=90` | Accuracy stats with breakdowns |
+| **System** | | | | |
+| GET | `/api/v1/health` | Health check endpoint | — | `{"status": "healthy", "version": "1.0.0"}` |
+| GET | `/api/v1/metrics` | System metrics (latency, costs) | — | Metrics JSON for monitoring |
+
+### 3.2 Webhook Payload Schema
+
+When a signal change triggers a webhook push, the payload is:
+
+```json
+{
+  "event": "signal.changed",
+  "timestamp": "2026-05-19T11:30:00Z",
+  "ticker": "AAPL",
+  "previous_signal": {
+    "direction": "HOLD",
+    "conviction": 0.45,
+    "generated_at": "2026-05-12T11:00:00Z"
+  },
+  "new_signal": {
+    "direction": "BUY",
+    "conviction": 0.72,
+    "suggested_position_size": 0.04,
+    "stop_loss_pct": 5.2,
+    "take_profit_pct": 10.4,
+    "key_catalysts": ["Q2 earnings May 28", "iPhone Pro launch June"],
+    "risk_flags": ["High beta in volatile market", "China revenue exposure"]
+  },
+  "report_url": "https://app.example.com/reports/12345",
+  "signature": "sha256=abc123..."
+}
+```
+
+The `X-AIQuant-Signature` header is HMAC-SHA256 over the JSON body using the user's `webhook_secret`.
+
+### 3.3 Error Handling
+
+| Error Code | HTTP Status | Description | Client Action |
+|-----------|-------------|-------------|---------------|
+| `INVALID_TICKER` | 400 | Ticker not found or not a valid US equity | Show error, suggest alternatives |
+| `DATA_UNAVAILABLE` | 404 | Required data source returned empty (e.g., delisted stock) | Show partial report with disclaimer |
+| `RATE_LIMITED` | 429 | API rate limit hit (Alpaca, NewsAPI, etc.) | Retry with exponential backoff |
+| `LLM_TIMEOUT` | 504 | LLM API call exceeded timeout | Show partial results, allow retry |
+| `LLM_PROVIDER_UNAVAILABLE` | 503 | All configured LLM providers failed | Show last partial result; alert ops |
+| `BACKTEST_ERROR` | 500 | Backtest computation failed | Log error, show generic message |
+| `INSUFFICIENT_DATA` | 422 | Not enough historical data for requested backtest period | Suggest shorter period |
+| `WEBHOOK_VALIDATION_FAILED` | 400 | Webhook URL points to private IP or invalid scheme | Reject, show validation error |
+
+### 3.4 WebSocket Events (Post-MVP, v2)
+
+| Event | Direction | Payload | Trigger |
+|-------|-----------|---------|---------|
+| `research.progress` | Server → Client | `{"report_id": "...", "stage": "fundamental", "status": "running"}` | Agent stage changes |
+| `research.complete` | Server → Client | `SynthesisReport` JSON | All agents complete |
+| `backtest.progress` | Server → Client | `{"backtest_id": "...", "progress_pct": 45}` | Backtest milestones |
+| `backtest.complete` | Server → Client | `BacktestResult` JSON | Backtest finishes |
+
+---
+
+## 4. Phase 1: Core Research Loop + Vision + Reflection
+
+### 4.1 User Flow
+
+```
+1. User opens web app → sees search input field + recent reports + post-mortem highlights
+2. User types "AAPL" → clicks "Research" button (or presses Enter)
+3. Frontend sends POST /api/v1/research {"ticker": "AAPL"}
+4. Backend validates ticker → queues research workflow
+5. Backend checks: any past signals on AAPL within last 90 days?
+   - If yes: load HistoricalSignalRecall records
+   - If any are >30 days old: load their PostMortem records → inject into Synthesis prompt
+6. LangGraph orchestrator spawns 5 agents in parallel:
+   - Fundamental Analyst (RAG over SEC filings)
+   - Technical Analyst (OHLCV → TA-Lib → LLM)
+   - News Analyst (NewsAPI → VADER → LLM)
+   - Sentiment Analyst (Reddit → VADER → LLM)
+   - Pattern Agent (render chart → vision LLM → pattern detection)
+7. LangGraph checkpoints state after each node (resume capability)
+8. As agents complete, partial results stream to frontend (if SSE enabled)
+9. All 5 agents complete → Synthesis Agent consumes outputs + historical signals + post-mortems
+10. Synthesis Agent generates unified report with directional view, conviction
+11. Report saved to DuckDB → returned to frontend
+12. Frontend renders structured report with all 5 sections + Reflection panel
+13. User can scroll, click "Save to Watchlist", "Run Backtest →", or trigger new research
+```
+
+**Target Latency Budget**
+
+| Stage | Target Latency | Max Latency |
+|-------|---------------|-------------|
+| API request → workflow start | < 500ms | 2s |
+| Historical signal/postmortem lookup | < 200ms | 1s |
+| Fundamental Analyst | < 30s | 45s |
+| Technical Analyst | < 5s | 10s |
+| News Analyst | < 10s | 20s |
+| Sentiment Analyst | < 10s | 20s |
+| Pattern Agent | < 15s | 25s |
+| Synthesis Agent | < 10s | 20s |
+| **Total End-to-End (P95)** | **< 70s** | **90s** |
+
+Note: All 5 analysts run in parallel, so the total is dominated by the slowest analyst plus Synthesis.
+
+### 4.2 Fundamental Analyst Agent
+
+**Purpose**: Analyze company financial health from SEC filings and produce a structured fundamental assessment.
+
+**Input**: `{"ticker": "AAPL", "filing_types": ["10-K", "10-Q"], "max_filings": 3}`
+
+**Execution Flow**
+
+1. Query SEC EDGAR for AAPL's latest 10-K and 10-Q filings using `edgartools`.
+2. Download filing text and convert to markdown.
+3. Chunk filing text into 512-token segments with 128-token overlap.
+4. Embed chunks using `text-embedding-3-small` → store in ChromaDB collection `aapl_sec_filings`.
+5. Execute RAG queries:
+   - "What is the revenue growth trend over the past 3 years?"
+   - "What are the key risk factors mentioned in the risk section?"
+   - "How has the debt-to-equity ratio changed?"
+   - "What is management's discussion of competitive position?"
+6. Aggregate RAG results with LLM (Claude Sonnet 4.6) into `FundamentalAnalysis` schema.
+
+**Prompt Template**
+
+```
+You are a senior equity research analyst with 15 years of experience analyzing
+US equities. Review the following SEC filing excerpts for {ticker} and produce
+a structured fundamental analysis.
+
+FILING EXCERPTS:
+{rag_results}
+
+INSTRUCTIONS:
+- Assess revenue growth trajectory (CAGR over 3 years)
+- Evaluate margin trends (gross, operating, net)
+- Calculate and interpret debt-to-equity ratio
+- Assess free cash flow generation quality
+- Identify 2-3 fundamental red flags if any exist
+- Rate competitive positioning vs. peers
+- Provide confidence score 1-10
+
+OUTPUT FORMAT: Return valid JSON matching the FundamentalAnalysis schema.
+Be specific with numbers. Cite specific filing sections.
+```
+
+**Output**: `FundamentalAnalysis` Pydantic model
+
+**Error Handling**: If EDGAR is down or filing unavailable, return partial analysis with `confidence=3` and note data limitation.
+
+**Token Budget**: 8,000 input tokens (RAG context) + 2,000 output tokens
+**Estimated Cost**: ~$0.05 per call (Claude Sonnet 4.6)
+
+### 4.3 Technical Analyst Agent
+
+**Purpose**: Compute technical indicators and interpret price action.
+
+**Input**: `{"ticker": "AAPL", "period": "2y", "interval": "1d"}`
+
+**Execution Flow**
+
+1. Fetch 2 years of daily OHLCV data from Alpaca API (cached in DuckDB).
+2. Compute indicators using TA-Lib:
+   - RSI(14)
+   - MACD(12,26,9)
+   - Bollinger Bands(20,2)
+   - 50-day and 200-day SMA
+   - Average True Range (ATR 14)
+3. Identify support/resistance levels using local minima/maxima.
+4. Detect chart patterns via numerical heuristics if present.
+5. Summarize with LLM (Claude Haiku 4.5 — structured data, cheaper model).
+
+**Prompt Template**
+
+```
+You are a technical analyst. Given the following computed indicators for {ticker},
+produce a structured technical assessment.
+
+INDICATORS:
+- RSI(14): {rsi}
+- MACD: {macd_status}
+- Trend (50/200 SMA): {trend}
+- Support: ${support}
+- Resistance: ${resistance}
+- Volume trend: {volume_trend}
+- ATR(14): ${atr}
+
+OUTPUT FORMAT: Return valid JSON matching the TechnicalAnalysis schema.
+```
+
+**Output**: `TechnicalAnalysis` Pydantic model
+
+**Token Budget**: 1,500 input + 1,000 output
+**Estimated Cost**: ~$0.008 per call (Claude Haiku 4.5)
+
+### 4.4 News Analyst Agent
+
+**Purpose**: Fetch and analyze recent news headlines for sentiment and material events.
+
+**Input**: `{"ticker": "AAPL", "days_back": 7, "max_headlines": 50}`
+
+**Execution Flow**
+
+1. Call NewsAPI `everything?q={ticker}&from={7_days_ago}&sortBy=publishedAt`.
+2. Filter headlines mentioning ticker symbol or company name.
+3. Run VADER sentiment analysis on each headline.
+4. Extract key topics using simple keyword extraction (top N-grams).
+5. Check for analyst upgrade/downgrade mentions.
+6. Summarize with LLM (Claude Haiku 4.5).
+
+**Output**: `NewsAnalysis` Pydantic model
+
+**Token Budget**: 3,000 input (headlines) + 1,000 output
+**Estimated Cost**: ~$0.012 per call (Claude Haiku 4.5)
+
+### 4.5 Sentiment Analyst Agent
+
+**Purpose**: Analyze social media sentiment from Reddit.
+
+**Input**: `{"ticker": "AAPL", "subreddits": ["wallstreetbets", "stocks"], "days_back": 7}`
+
+**Execution Flow**
+
+1. Query PRAW for posts/comments mentioning ticker in target subreddits (past 7 days).
+2. Run VADER sentiment scoring on each post/comment.
+3. Aggregate: mean sentiment, mention count, trending phrases.
+4. Compare to 30-day baseline to detect momentum shifts.
+5. Summarize with LLM (Claude Haiku 4.5).
+
+**Output**: `SentimentAnalysis` Pydantic model
+
+**Token Budget**: 2,000 input + 800 output
+**Estimated Cost**: ~$0.008 per call (Claude Haiku 4.5)
+
+### 4.6 Pattern Agent (Vision-Based)
+
+**Purpose**: Render a chart image server-side and submit to Claude's vision capability to identify classical chart patterns and trend channels.
+
+**Input**: `{"ticker": "AAPL", "lookback_days": 90, "chart_type": "candlestick"}`
+
+**Execution Flow**
+
+1. Fetch 90 days of daily OHLCV from cache/Alpaca.
+2. Render candlestick chart using Plotly with:
+   - Price candles (OHLC)
+   - Volume bars below
+   - 50-day SMA overlay
+   - 200-day SMA overlay (if data available)
+   - Auto-detected local highs/lows annotated
+   - Fitted upper/lower trend channel lines (linear regression on swing highs/lows)
+3. Export chart as PNG (1200x800, retina-ready).
+4. Save to `/data/charts/{ticker}_{timestamp}.png` for audit.
+5. Submit to Claude Sonnet 4.6 with vision-enabled prompt.
+
+**Prompt Template**
+
+```
+You are a technical analyst specializing in classical chart pattern recognition.
+
+Examine the attached 90-day price chart for {ticker}.
+
+TASK:
+1. Identify any classical chart pattern present (head-and-shoulders, inverse head-and-shoulders,
+   double top, double bottom, ascending triangle, descending triangle, symmetrical triangle,
+   ascending channel, descending channel, rectangle, cup-and-handle, wedge).
+2. If a pattern is present, identify key levels (neckline, shoulders, peaks, troughs).
+3. Assess directional implication (bullish/bearish/neutral).
+4. Provide confidence (0.0-1.0). Confidence below 0.5 should result in "no clear pattern."
+5. Describe the trend channel if visible (upper/lower slope, width).
+
+OUTPUT: Valid JSON matching the PatternAnalysis schema. If no clear pattern is present,
+return detected_pattern=null with pattern_confidence reflecting your certainty that no
+pattern exists. Be conservative — false patterns are worse than no pattern.
+```
+
+**Output**: `PatternAnalysis` Pydantic model
+
+**Caching**: Chart image is cached for 24 hours; Pattern Agent re-runs only if price has moved >2% since last analysis (cost optimization).
+
+**Token Budget**: ~1,500 input tokens + 1 image (~$0.012 vision cost) + 1,500 output tokens
+**Estimated Cost**: ~$0.025 per call (Claude Sonnet 4.6 with vision)
+
+### 4.7 Reflection Agent
+
+**Purpose**: Surface past predictions on the same ticker and their realized outcomes, so the Synthesis Agent can learn from prior accuracy and so users can see the system's track record on this specific ticker.
+
+**Execution Flow** (runs at start of research pipeline, in parallel with analysts):
+
+1. Query `signals` table for last 3 signals on this ticker within 180 days.
+2. For each signal older than 30 days, query `post_mortems` table for the associated post-mortem.
+3. If a signal is 30+ days old and has no post-mortem, trigger a post-mortem job inline (rare edge case).
+4. Build a `reflection_context` narrative summarizing:
+   - "30 days ago we said BUY (conviction 0.72), and AAPL returned +8.4% (+5.1% alpha vs SPY) — correct call"
+   - "60 days ago we said HOLD, but AAPL fell -6.2% — the bearish technical signals were stronger than we weighted"
+5. Inject this narrative as additional context into the Synthesis Agent's prompt.
+
+**Storage**: Post-mortems are generated by a separate nightly cron job (see section 6.5), not at research time. The Reflection Agent only reads them.
+
+### 4.8 Synthesis Agent
+
+**Purpose**: Combine all 5 analyst outputs plus reflection context plus optional backtest context into a unified, actionable research report.
+
+**Input**: All 5 analyst outputs, reflection context (if any), backtest context (if any)
+
+**Execution Flow**
+
+1. Collect all analyst outputs.
+2. Feed to Synthesis Agent (Claude Sonnet 4.6 — requires reasoning capability).
+3. Agent weighs analyst inputs based on confidence scores.
+4. Generates directional view with conviction score.
+5. Identifies key catalysts and risk flags.
+6. Produces narrative synthesis explaining the conclusion.
+
+**Prompt Template**
+
+```
+You are the Chief Investment Officer of a hedge fund. Five analysts have provided
+research on {ticker}. Synthesize their findings into a unified investment recommendation.
+
+FUNDAMENTAL ANALYST (confidence: {fund_confidence}):
+{fundamental_json}
+
+TECHNICAL ANALYST (confidence: {tech_confidence}):
+{technical_json}
+
+NEWS ANALYST (confidence: {news_confidence}):
+{news_json}
+
+SENTIMENT ANALYST (confidence: {sent_confidence}):
+{sentiment_json}
+
+PATTERN ANALYST (confidence: {pattern_confidence}):
+{pattern_json}
+
+PRIOR PREDICTIONS ON THIS TICKER (for calibration, not direct guidance):
+{reflection_context}
+
+RECENT BACKTEST CONTEXT (within last 30 days, if any):
+{backtest_context}
+
+SYNTHESIS INSTRUCTIONS:
+1. Weigh each analyst's input by their confidence score.
+2. If analysts disagree, explain the divergence and which view you favor.
+3. Produce a directional recommendation with conviction score (0.0-1.0).
+4. Identify exactly 3 key catalysts to monitor.
+5. Identify exactly 3 risk flags.
+6. Write 150-word summaries for each section.
+7. Write 200-word synthesis rationale.
+8. If prior predictions on this ticker have been consistently correct, slight conviction boost.
+9. If prior predictions have been wrong, weight contradicting evidence more heavily.
+10. Do NOT mechanically anchor to past predictions; calibrate, don't conform.
+
+OUTPUT: Valid JSON matching the SynthesisReport schema. Be decisive.
+Avoid hedging language. A conviction score below 0.4 means HOLD.
+```
+
+**Output**: `SynthesisReport` Pydantic model
+
+**Token Budget**: 8,000 input + 2,500 output
+**Estimated Cost**: ~$0.05 per call (Claude Sonnet 4.6)
+
+### 4.9 LangGraph State Machine
+
+```python
+# LangGraph state definition for Phase 1
+
+from typing import TypedDict
+from langgraph.graph import StateGraph, END
+from langgraph.checkpoint.sqlite import SqliteSaver
+
+class ResearchState(TypedDict):
+    ticker: str
+    fundamental: FundamentalAnalysis | None
+    technical: TechnicalAnalysis | None
+    news: NewsAnalysis | None
+    sentiment: SentimentAnalysis | None
+    pattern: PatternAnalysis | None
+    historical_signals: list[HistoricalSignalRecall]
+    reflection_context: str | None
+    backtest_context: dict | None
+    final_report: SynthesisReport | None
+    error: str | None
+
+# Checkpoint storage (SQLite per-ticker)
+checkpointer = SqliteSaver.from_conn_string(
+    f"./data/checkpoints/{ticker}.db"
+)
+
+# Graph builder
+builder = StateGraph(ResearchState)
+
+# Nodes (agent executors)
+builder.add_node("load_reflection", load_historical_context)
+builder.add_node("fundamental_agent", run_fundamental_analyst)
+builder.add_node("technical_agent", run_technical_analyst)
+builder.add_node("news_agent", run_news_analyst)
+builder.add_node("sentiment_agent", run_sentiment_analyst)
+builder.add_node("pattern_agent", run_pattern_analyst)
+builder.add_node("synthesis_agent", run_synthesis)
+
+# Edges: reflection loads first, then all 5 analysts run in parallel
+builder.set_entry_point("load_reflection")
+builder.add_edge("load_reflection", "fundamental_agent")
+builder.add_edge("load_reflection", "technical_agent")
+builder.add_edge("load_reflection", "news_agent")
+builder.add_edge("load_reflection", "sentiment_agent")
+builder.add_edge("load_reflection", "pattern_agent")
+
+# Synthesis runs after all 5 analysts complete
+builder.add_edge("fundamental_agent", "synthesis_agent")
+builder.add_edge("technical_agent", "synthesis_agent")
+builder.add_edge("news_agent", "synthesis_agent")
+builder.add_edge("sentiment_agent", "synthesis_agent")
+builder.add_edge("pattern_agent", "synthesis_agent")
+
+builder.add_edge("synthesis_agent", END)
+
+# Compile with checkpointer for crash-resume
+graph = builder.compile(checkpointer=checkpointer)
+
+# Execution
+config = {"configurable": {"thread_id": f"{ticker}_{timestamp}"}}
+result = graph.invoke({"ticker": "AAPL"}, config=config)
+```
+
+### 4.10 UI Specifications — Phase 1
+
+**Page 1: Research Input (Home)**
+
+- Clean, centered layout
+- Large ticker input field with autocomplete (S&P 500 symbols)
+- "Research" button (primary CTA)
+- Below: grid of 6 recently researched tickers with mini-cards (ticker, directional view, conviction, date)
+- "Recent Post-Mortems" sidebar: closed signals from yesterday with realized return color-coding
+
+**Page 2: Research Report**
+
+- Header: Ticker, company name, current price, day's change
+- Main card: Directional View (large colored badge: green=STRONG_BUY/BUY, red=SELL/STRONG_SELL, gray=HOLD) + Conviction Score (radial gauge 0-100%)
+- Reflection Panel (NEW): "Track record on this ticker" — shows up to 3 prior signals and their post-mortem outcomes
+- Section tabs: Synthesis | Fundamental | Technical | Pattern | Sentiment | News
+- **Synthesis tab** (default): Key catalysts (bullet list), risk flags (bullet list with warning icons), 200-word rationale
+- **Fundamental tab**: Revenue growth chart, margin table, debt/equity gauge, competitive position text
+- **Technical tab**: Mini price chart with indicators, support/resistance levels, RSI gauge
+- **Pattern tab** (NEW): Rendered chart image (same one fed to vision model), detected pattern label with confidence bar, key levels overlay, narrative
+- **Sentiment tab**: Sentiment score gauge, Reddit mention count, trending phrases word cloud
+- **News tab**: Headline list with sentiment color-coding, analyst actions summary
+- Actions: "Save to Watchlist", "Run Backtest →", "Re-run Research"
+
+**Page 3: Report History**
+
+- Table: Date | Ticker | Direction | Conviction | Post-Mortem (if available) | Actions (View, Compare, Re-run)
+- Filter by ticker, direction, date range
+- Post-Mortem column shows realized return for reports older than 30 days with color coding
+- Click to view full historical report
+
+---
+
+## 5. Phase 2: Backtesting
+
+### 5.1 User Flow
+
+```
+1. User views a research report → clicks "Run Backtest"
+2. Frontend navigates to backtest page with ticker pre-filled
+3. User sees default parameters (lookback=12mo, holding=20d) and can adjust
+4. User clicks "Run Backtest"
+5. Backend fetches 3+ years of daily data from DuckDB/Alpaca
+6. VectorBT computes momentum strategy signals and portfolio simulation
+7. Results returned: metrics + equity curve data
+8. Frontend renders: metrics cards + equity curve chart + trade list
+9. Backtest result persisted to DuckDB
+10. User can run parameter grid search or compare with another ticker
+11. Next time user runs research on this ticker, backtest result is auto-injected into Synthesis prompt
+```
+
+### 5.2 Momentum Strategy Implementation
+
+```python
+# VectorBT momentum strategy implementation
+
+import vectorbt as vbt
+import pandas as pd
+import numpy as np
+
+def run_momentum_backtest(
+    price_data: pd.DataFrame,
+    lookback_months: int = 12,
+    holding_days: int = 20,
+    entry_threshold: float = 0.0,
+    initial_capital: float = 100000
+) -> BacktestResult:
+    """
+    Time-series momentum strategy:
+    - Long when N-month return > entry_threshold
+    - Hold for M days
+    - No shorts in MVP (long-only)
+    """
+    close = price_data['close']
+
+    # Calculate lookback period in days (approximate)
+    lookback_days = lookback_months * 21  # trading days per month
+
+    # Compute momentum signal: rolling return over lookback period
+    momentum = close.pct_change(lookback_days)
+
+    # Generate entries: momentum > threshold
+    entries = momentum > entry_threshold
+
+    # Generate exits: hold for fixed period
+    exits = entries.vbt.signals.nst(holding_days)
+
+    # Run portfolio simulation
+    pf = vbt.Portfolio.from_signals(
+        close=close,
+        entries=entries,
+        exits=exits,
+        init_cash=initial_capital,
+        fees=0.001,      # 10 bps commission
+        slippage=0.001,  # 10 bps slippage
+        freq='1d'
+    )
+
+    # Compute benchmark (buy and hold)
+    benchmark_return = (close.iloc[-1] / close.iloc[0] - 1) * 100
+
+    return BacktestResult(
+        total_return=pf.total_return() * 100,
+        annualized_return=pf.annualized_return() * 100,
+        sharpe_ratio=pf.sharpe_ratio(),
+        sortino_ratio=pf.sortino_ratio(),
+        max_drawdown=pf.max_drawdown() * 100,
+        win_rate=pf.trades.win_rate(),
+        profit_factor=pf.trades.profit_factor(),
+        num_trades=len(pf.trades),
+        avg_trade_return=pf.trades.returns.mean() * 100,
+        equity_curve=[
+            {"date": str(d), "value": v}
+            for d, v in zip(pf.value().index, pf.value().values)
+        ],
+        benchmark_return=benchmark_return,
+        outperformance=(pf.total_return() * 100) - benchmark_return
+    )
+```
+
+### 5.3 Parameter Grid Search
+
+```python
+def run_grid_search(
+    price_data: pd.DataFrame,
+    param_grid: dict
+) -> list[BacktestResult]:
+    """
+    Grid search over 2 parameters with VectorBT optimization.
+    Example: lookback_months [3,6,9,12] x holding_days [10,20,30]
+    """
+    close = price_data['close']
+
+    # Create parameter combinations
+    lookback_days = [m * 21 for m in param_grid['lookback_months']]
+    holding_days = param_grid['holding_days']
+
+    # VectorBT optimization runs all combinations in parallel
+    momentum = close.vbt.pct_change(np.array(lookback_days))
+    entries = momentum.vbt.crossed_above(0)
+
+    pf = vbt.Portfolio.from_signals(
+        close=close,
+        entries=entries,
+        **param_grid,
+        init_cash=100000,
+        fees=0.001,
+        slippage=0.001,
+        freq='1d'
+    )
+
+    return pf  # VectorBT object with all combinations
+```
+
+### 5.4 Backtest Context Injection (Reflection Memory for Strategies)
+
+When a user runs research on a ticker that has a recent backtest result (within 30 days), the most recent backtest is automatically injected into the Synthesis Agent's prompt:
+
+```python
+def assemble_synthesis_context(ticker: str, analyst_outputs: dict) -> dict:
+    context = {
+        "analyst_outputs": analyst_outputs,
+        "historical_signals": get_recent_signals(ticker, days=90),
+        "post_mortems": get_post_mortems_for_signals(...),
+    }
+
+    recent_backtest = get_most_recent_backtest(ticker, max_age_days=30)
+    if recent_backtest:
+        context["backtest_context"] = {
+            "strategy": recent_backtest.strategy_type,
+            "sharpe": recent_backtest.sharpe_ratio,
+            "max_drawdown": recent_backtest.max_drawdown,
+            "outperformance_vs_buyhold": recent_backtest.outperformance,
+            "backtest_period": f"{recent_backtest.start_date} to {recent_backtest.end_date}",
+        }
+    return context
+```
+
+Synthesis prompt addition when backtest context is present:
+
+```
+RECENT BACKTEST CONTEXT (within last 30 days):
+A {strategy} strategy on {ticker} from {start_date} to {end_date} produced:
+- Sharpe: {sharpe}
+- Max Drawdown: {max_drawdown}%
+- Outperformance vs buy-and-hold: {outperformance}%
+
+If the strategy showed strong historical performance, this is empirical support for
+similar setups today. If it failed historically, weight that as a contradicting signal.
+```
+
+### 5.5 UI Specifications — Phase 2
+
+**Page: Backtest Dashboard**
+
+- **Top section**: Parameter controls
+  - Ticker input (pre-filled if from research page)
+  - Lookback period slider: 1-24 months
+  - Holding period slider: 5-60 days
+  - Entry threshold slider: -20% to +20%
+  - Date range picker (default: 3 years ending today)
+  - "Run Backtest" button
+- **Middle section**: Metrics cards (2x4 grid)
+  - Total Return (large number, green/red)
+  - Sharpe Ratio
+  - Max Drawdown (red if > 20%)
+  - Win Rate
+  - Sortino Ratio
+  - Profit Factor
+  - Number of Trades
+  - Outperformance vs. Buy-and-Hold
+- **Bottom section**: Equity curve chart
+  - Strategy equity line (blue)
+  - Buy-and-hold benchmark (gray dashed)
+  - Trade entry/exit markers (green triangles up, red triangles down)
+  - Interactive zoom/pan
+- **Sidebar**: "Grid Search" button → opens modal with 2-parameter heatmap
+
+---
+
+## 6. Phase 3: Risk Layer + Signal Output + Distribution
+
+### 6.1 Bull/Bear Debate Mechanism
+
+**Purpose**: Add adversarial reasoning to improve signal quality and reduce directional bias.
+
+**Architecture Extension**
+
+```
+Phase 1 Pipeline: 5 Analysts → Synthesis → Report
+Phase 3 Pipeline: 5 Analysts → Bull Researcher + Bear Researcher → Reflection Agent →
+                  Synthesis → Risk Agent → Signal
+```
+
+**Bull Researcher Agent**
+
+- Input: All 5 analyst outputs + reflection context
+- Prompt: "You are an optimistic portfolio manager. Construct the strongest possible bullish case for {ticker} using the analyst data. Identify 3 key upside catalysts and explain why concerns are overblown."
+- Output: Bull case JSON (thesis, catalysts, risk dismissal, conviction)
+
+**Bear Researcher Agent**
+
+- Input: All 5 analyst outputs + reflection context
+- Prompt: "You are a skeptical short seller. Construct the strongest possible bearish case for {ticker} using the analyst data. Identify 3 key downside risks and explain why optimism is misplaced."
+- Output: Bear case JSON (thesis, risks, bull case rebuttal, conviction)
+
+**Reflection Agent (Debate Variant)**
+
+- Input: Bull case + Bear case
+- Prompt: "Review both arguments. Identify logical fallacies, unsupported assertions, or evidence that either side ignored. Force a consensus or articulate the specific conditions under which each view would be correct."
+- Output: Debate summary + consensus determination
+
+**Token Budget**: ~15,000 tokens total for full debate (Bull: 4K + Bear: 4K + Reflection: 3K + Synthesis: 4K)
+**Estimated Cost**: ~$0.20 per debate (Claude Sonnet 4.6)
+
+### 6.2 Risk Agent
+
+**Purpose**: Calculate risk metrics and size positions quantitatively.
+
+**Implementation**
+
+```python
+import numpy as np
+from scipy import stats
+
+def calculate_risk_metrics(
+    price_data: pd.DataFrame,
+    signal_direction: str,
+    portfolio_value: float = 100000
+) -> dict:
+    """Calculate risk metrics for position sizing."""
+    returns = price_data['close'].pct_change().dropna()
+
+    # 1. Volatility (annualized)
+    volatility = returns.std() * np.sqrt(252)
+
+    # 2. Value at Risk (95%, 1-day)
+    var_95 = np.percentile(returns, 5)  # historical VaR
+
+    # 3. Expected Shortfall (CVaR)
+    cvar_95 = returns[returns <= var_95].mean()
+
+    # 4. Kelly Criterion
+    # For simple case: K% = (win_rate * avg_win - loss_rate * avg_loss) / avg_win
+    wins = returns[returns > 0]
+    losses = returns[returns < 0]
+    win_rate = len(wins) / len(returns)
+    avg_win = wins.mean()
+    avg_loss = abs(losses.mean())
+
+    kelly_full = (win_rate * avg_win - (1 - win_rate) * avg_loss) / avg_win
+    kelly_fraction = max(0, min(kelly_full, 0.25))  # Cap at 25%
+
+    # 5. Half-Kelly position size (conservative)
+    half_kelly = kelly_fraction / 2
+    position_size = half_kelly * portfolio_value
+
+    # 6. Stop-loss based on ATR
+    atr = calculate_atr(price_data, period=14)
+    stop_loss_pct = (2 * atr / price_data['close'].iloc[-1]) * 100
+
+    # 7. Take-profit (2:1 reward-to-risk)
+    take_profit_pct = stop_loss_pct * 2
+
+    return {
+        'volatility_annual': volatility,
+        'var_95_1d': abs(var_95) * 100,
+        'cvar_95_1d': abs(cvar_95) * 100,
+        'kelly_full': kelly_full,
+        'kelly_fraction': half_kelly,
+        'suggested_position_size': half_kelly,
+        'stop_loss_pct': stop_loss_pct,
+        'take_profit_pct': take_profit_pct,
+        'max_position_value': position_size
+    }
+```
+
+### 6.3 Signal Output Logic
+
+```python
+def generate_signal(
+    synthesis_report: SynthesisReport,
+    debate_result: DebateResult,
+    risk_metrics: dict
+) -> SignalOutput:
+    """
+    Generate final trading signal with risk calibration.
+
+    Logic:
+    1. If debate consensus is strong (>0.7 conviction from both sides agreeing):
+       - Use consensus direction
+    2. If debate is split:
+       - Downgrade to HOLD unless one side has significantly stronger evidence
+    3. Risk Agent overrides:
+       - If VaR > 5% daily → reduce position size
+       - If volatility > 50% annual → cap position at 2%
+       - If Kelly < 0 → emit HOLD
+    """
+
+    # Base conviction from synthesis
+    base_conviction = synthesis_report.conviction_score
+
+    # Debate adjustment
+    if debate_result.consensus_reached:
+        conviction = min(base_conviction * 1.1, 1.0)
+    else:
+        conviction = base_conviction * 0.7
+
+    # Risk adjustment
+    if risk_metrics['var_95_1d'] > 5:
+        conviction *= 0.8
+    if risk_metrics['volatility_annual'] > 0.5:
+        risk_metrics['suggested_position_size'] = min(
+            risk_metrics['suggested_position_size'], 0.02
+        )
+    if risk_metrics['kelly_full'] <= 0:
+        return SignalOutput(
+            direction="HOLD",
+            conviction=0.0,
+            rationale="Kelly criterion is zero or negative. No edge detected."
+        )
+
+    # Map conviction to signal strength
+    direction = synthesis_report.directional_view
+    if conviction < 0.3:
+        direction = "HOLD"
+    elif conviction < 0.5 and direction in ["STRONG_BUY", "STRONG_SELL"]:
+        direction = "BUY" if direction == "STRONG_BUY" else "SELL"
+
+    return SignalOutput(
+        ticker=synthesis_report.ticker,
+        direction=direction,
+        conviction=round(conviction, 2),
+        suggested_position_size=round(risk_metrics['suggested_position_size'], 4),
+        stop_loss_pct=round(risk_metrics['stop_loss_pct'], 2),
+        take_profit_pct=round(risk_metrics['take_profit_pct'], 2),
+        var_95_1d=round(risk_metrics['var_95_1d'], 2),
+        kelly_fraction=round(risk_metrics['kelly_fraction'], 4),
+        key_catalysts=synthesis_report.key_catalysts,
+        risk_flags=synthesis_report.risk_flags,
+        debate_transcript=debate_result.summary,
+        rationale=f"{synthesis_report.synthesis_rationale}\n\nRisk Assessment: "
+                  f"Volatility={risk_metrics['volatility_annual']:.1%}, "
+                  f"VaR(95%)={risk_metrics['var_95_1d']:.2f}%"
+    )
+```
+
+### 6.4 Watchlist Feature
+
+**Page: Watchlist Dashboard**
+
+- Table: Ticker | Last Signal | Conviction | Days Since Update | Actions
+- "Add Ticker" input with autocomplete
+- For each ticker:
+  - Color-coded signal badge (green=STRONG_BUY/BUY, red=SELL/STRONG_SELL, gray=HOLD)
+  - Conviction score bar (0-100%)
+  - "Re-run Research" button (triggers new research + signal)
+  - "View Latest Report" link
+- Sort by: Conviction (desc), Last Updated, Ticker (A-Z)
+- Max 50 tickers (performance limit for re-trigger batch)
+
+### 6.5 Nightly Post-Mortem Job
+
+**Purpose**: Nightly cron job that runs after market close (US Eastern) to generate post-mortems for any signal exactly 30 trading days old.
+
+**Schedule**: Daily at 5:30pm ET (after market close), Monday-Friday
+
+**Job Logic**
+
+```python
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+
+async def nightly_postmortem_job():
+    """Run after market close: generate post-mortems for signals exactly 30 trading days old."""
+
+    target_signals = db.execute("""
+        SELECT s.* FROM signals s
+        LEFT JOIN post_mortems p ON p.signal_id = s.id
+        WHERE p.id IS NULL
+        AND trading_days_between(s.created_at, CURRENT_DATE) = 30
+        AND s.direction != 'HOLD'
+        LIMIT 100
+    """).fetchall()
+
+    for signal in target_signals:
+        try:
+            entry_price = get_close_price(signal.ticker, signal.created_at)
+            current_price = get_close_price(signal.ticker, today())
+            realized_return = (current_price - entry_price) / entry_price * 100
+
+            spy_entry = get_close_price("SPY", signal.created_at)
+            spy_current = get_close_price("SPY", today())
+            spy_return = (spy_current - spy_entry) / spy_entry * 100
+
+            alpha = realized_return - spy_return
+
+            if signal.direction in ["STRONG_BUY", "BUY"]:
+                directional_correct = realized_return > 0
+            elif signal.direction in ["STRONG_SELL", "SELL"]:
+                directional_correct = realized_return < 0
+            else:
+                directional_correct = abs(realized_return) < 3
+
+            narrative = await generate_reflection_narrative(
+                signal=signal,
+                realized_return=realized_return,
+                spy_return=spy_return,
+                directional_correct=directional_correct,
+            )
+
+            db.insert("post_mortems", PostMortem(
+                signal_id=signal.id,
+                ticker=signal.ticker,
+                original_direction=signal.direction,
+                original_conviction=signal.conviction,
+                realized_return_pct=realized_return,
+                spy_return_pct=spy_return,
+                alpha_pct=alpha,
+                directional_correct=directional_correct,
+                reflection_narrative=narrative,
+            ))
+
+        except Exception as e:
+            log.error(f"Post-mortem failed for signal {signal.id}: {e}")
+            continue
+
+scheduler = AsyncIOScheduler(timezone="America/New_York")
+scheduler.add_job(nightly_postmortem_job, "cron", hour=17, minute=30, day_of_week="mon-fri")
+scheduler.start()
+```
+
+**Reflection Narrative Prompt**
+
+```
+You are reviewing a past trading signal to extract lessons learned.
+
+SIGNAL (generated {days_ago} days ago):
+- Ticker: {ticker}
+- Direction: {direction}
+- Conviction: {conviction}
+- Key catalysts cited: {catalysts}
+- Risk flags cited: {risks}
+- Rationale: {rationale}
+
+REALIZED OUTCOME (30 trading days later):
+- Ticker return: {realized_return}%
+- SPY benchmark return: {spy_return}%
+- Alpha vs benchmark: {alpha}%
+- Directionally correct: {directional_correct}
+
+TASK: Write a 100-word reflection paragraph that:
+1. States whether the call was correct
+2. Identifies which signals (fundamental/technical/news/sentiment/pattern) were most predictive and which were misleading
+3. Notes any catalyst that materialized or failed to materialize
+4. Suggests one calibration adjustment for future signals on similar setups
+
+Be honest, specific, and brief. This will be shown to the user and fed back into future agent prompts.
+```
+
+**Cost Budget**: ~50 signals/day × $0.02 = $1/day in reflection generation cost (steady state).
+
+### 6.6 Daily Email Digest Job
+
+**Purpose**: Send a daily email at 7am local time summarizing signal changes across the user's watchlist over the past 24 hours.
+
+**Schedule**: Daily at 7:00am ET (configurable per user), Monday-Friday
+
+**Job Logic**
+
+```python
+async def daily_digest_job():
+    """Send daily digest to each user with active notification preferences."""
+
+    users = db.execute("""
+        SELECT * FROM notification_preferences
+        WHERE email_enabled = TRUE
+    """).fetchall()
+
+    for user in users:
+        changes = db.execute("""
+            SELECT w.ticker, s_old.direction as old_dir, s_old.conviction as old_conv,
+                   s_new.direction as new_dir, s_new.conviction as new_conv, s_new.id as new_id
+            FROM watchlist w
+            JOIN signals s_new ON s_new.ticker = w.ticker
+            LEFT JOIN signals s_old ON s_old.ticker = w.ticker
+                AND s_old.created_at < s_new.created_at
+            WHERE s_new.created_at > NOW() - INTERVAL '24 hours'
+            AND s_new.conviction >= ?
+            AND (s_old.direction IS NULL OR s_old.direction != s_new.direction)
+            ORDER BY s_new.conviction DESC
+        """, [user.min_conviction_for_alert]).fetchall()
+
+        if not changes:
+            continue
+
+        html = render_digest_email(user=user, changes=changes)
+
+        try:
+            response = resend.emails.send({
+                "from": "AI Quant <signals@aiquant.example.com>",
+                "to": user.email_address,
+                "subject": f"AI Quant: {len(changes)} signal change{'s' if len(changes) > 1 else ''} today",
+                "html": html,
+            })
+            log_notification(user.user_id, "digest", "sent", changes)
+        except Exception as e:
+            log_notification(user.user_id, "digest", "failed", changes, error=str(e))
+
+scheduler.add_job(daily_digest_job, "cron", hour=7, minute=0, day_of_week="mon-fri")
+```
+
+**Email Template Sections**
+
+1. **Header**: "Good morning! Here's what changed in your watchlist."
+2. **Signal Changes Table**: Ticker | Old Direction → New Direction | Conviction Δ | Link to Report
+3. **Top Conviction Today**: Highest-conviction new signal in the user's watchlist
+4. **Post-Mortems Closed Yesterday**: Any signals that hit their 30-day mark and now have realized return data
+5. **Footer**: Manage preferences link, unsubscribe link, physical address (CAN-SPAM)
+
+**Cost Budget**: Resend.com is $0.001/email at scale; 10 beta users × 1 email/day = ~$0.30/month.
+
+### 6.7 Webhook Push
+
+**Purpose**: For power users (Quant tier in monetization plan), allow signal changes to push to a user-configured webhook (Slack, Discord, custom endpoint).
+
+**Trigger**: Same as email digest — when a signal changes direction or crosses the user's conviction threshold.
+
+**Implementation**
+
+```python
+async def push_webhook(user: NotificationPreferences, signal: SignalOutput, previous: SignalOutput):
+    """POST signal change to user's webhook URL with HMAC signature."""
+
+    # Validate URL is not private/internal
+    if not is_safe_webhook_url(user.webhook_url):
+        log.warning(f"Rejected unsafe webhook URL for user {user.user_id}")
+        return
+
+    payload = {
+        "event": "signal.changed",
+        "timestamp": datetime.utcnow().isoformat() + "Z",
+        "ticker": signal.ticker,
+        "previous_signal": previous.dict() if previous else None,
+        "new_signal": signal.dict(),
+        "report_url": f"https://app.example.com/reports/{signal.report_id}",
+    }
+    body = json.dumps(payload, sort_keys=True)
+    signature = hmac.new(
+        user.webhook_secret.encode(),
+        body.encode(),
+        hashlib.sha256
+    ).hexdigest()
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.post(
+                user.webhook_url,
+                content=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "X-AIQuant-Signature": f"sha256={signature}",
+                    "User-Agent": "AIQuant-Webhook/1.0",
+                },
+            )
+        log_notification(user.user_id, "webhook", "sent" if response.is_success else "failed", payload)
+    except Exception as e:
+        log_notification(user.user_id, "webhook", "failed", payload, error=str(e))
+
+def is_safe_webhook_url(url: str) -> bool:
+    """Block private IPs, localhost, metadata endpoints."""
+    parsed = urlparse(url)
+    if parsed.scheme != "https":
+        return False
+    try:
+        ip = ipaddress.ip_address(socket.gethostbyname(parsed.hostname))
+        if ip.is_private or ip.is_loopback or ip.is_link_local:
+            return False
+    except (ValueError, socket.gaierror):
+        return False
+    return True
+```
+
+**Retry Policy**: 3 attempts with exponential backoff (1s, 5s, 30s). After 3 failures, log and disable the webhook with notification to user via email.
+
+---
+
+## 7. LLM Provider Abstraction Layer
+
+### 7.1 Rationale
+
+Locking to a single LLM provider (Anthropic) creates pricing, availability, regional, and capability risk. Moving the abstraction layer to Week 1 costs ~2 engineering days and pays back permanently. All three competing OSS frameworks (TradingAgents, QuantAgent, daily_stock_analysis) support multiple providers from day one.
+
+### 7.2 Interface Design
+
+```python
+# llm_provider.py — Provider-agnostic interface
+
+from abc import ABC, abstractmethod
+from typing import Optional
+from pydantic import BaseModel
+
+class LLMResponse(BaseModel):
+    content: str
+    structured_output: Optional[dict]
+    provider: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+    total_cost_usd: float
+    latency_ms: int
+
+class LLMProvider(ABC):
+    @abstractmethod
+    async def complete(
+        self,
+        prompt: str,
+        system: Optional[str] = None,
+        model: Optional[str] = None,
+        max_tokens: int = 4000,
+        temperature: float = 0.0,
+        structured_output_schema: Optional[type[BaseModel]] = None,
+        image_paths: Optional[list[str]] = None,  # for vision
+    ) -> LLMResponse:
+        ...
+
+class AnthropicProvider(LLMProvider):
+    async def complete(self, prompt, ...):
+        # Anthropic SDK implementation
+        ...
+
+class OpenAIProvider(LLMProvider):
+    async def complete(self, prompt, ...):
+        # OpenAI SDK implementation; uses Responses API for structured output
+        ...
+
+class GoogleProvider(LLMProvider):
+    async def complete(self, prompt, ...):
+        # Google Generative AI SDK; Gemini 2+
+        ...
+
+class LLMRouter:
+    """Routes requests to providers with fallback chain."""
+
+    def __init__(self, primary: LLMProvider, fallbacks: list[LLMProvider]):
+        self.primary = primary
+        self.fallbacks = fallbacks
+
+    async def complete(self, **kwargs) -> LLMResponse:
+        providers = [self.primary] + self.fallbacks
+        last_error = None
+        for provider in providers:
+            try:
+                return await provider.complete(**kwargs)
+            except (RateLimitError, ServiceUnavailableError, TimeoutError) as e:
+                last_error = e
+                continue
+        raise LLMUnavailableError(f"All providers failed. Last error: {last_error}")
+```
+
+### 7.3 Model Routing Matrix
+
+| Task | Primary Model | Fallback 1 | Fallback 2 | Notes |
+|------|--------------|------------|------------|-------|
+| Data extraction, structured JSON | Claude Haiku 4.5 | GPT-4o-mini | Gemini Flash | Cheap, fast, reliable |
+| Complex reasoning, synthesis, debate | Claude Sonnet 4.6 | GPT-4o | Gemini 2.0 Pro | Best quality/cost balance |
+| Vision (Pattern Agent) | Claude Sonnet 4.6 | GPT-4o (vision) | Gemini 2.0 Pro (vision) | Cross-validation possible |
+| Reflection narrative generation | Claude Haiku 4.5 | GPT-4o-mini | — | Short, formulaic output |
+| Embeddings (ChromaDB) | OpenAI text-embedding-3-small | Voyage AI | — | Embeddings rarely fail |
+
+### 7.4 Cost Telemetry
+
+Every `LLMResponse` includes cost computation. Daily cost report (auto-emailed to ops):
+
+```
+2026-05-19 LLM Cost Report:
+By Provider:
+- Anthropic: $4.20 (94% of requests)
+- OpenAI:    $0.18 (5% — fallback events)
+- Google:    $0.02 (1% — fallback events)
+
+By Agent:
+- Fundamental:  $1.85
+- Synthesis:    $1.40
+- Pattern:      $0.55 (vision API)
+- News:         $0.25
+- Sentiment:    $0.18
+- Technical:    $0.12
+- Reflection:   $0.05
+
+TOTAL: $4.40
+```
+
+---
+
+## 8. Performance Requirements
+
+| Metric | Requirement | Measurement Method |
+|--------|-------------|--------------------|
+| Report Generation Latency (P95) | < 90 seconds | Server-side timing logs |
+| Report Generation Latency (P50) | < 50 seconds | Server-side timing logs |
+| Pattern Agent latency (P95) | < 25 seconds | Server-side timing logs |
+| Backtest Execution Time | < 30 seconds (3 years daily data) | Server-side timing logs |
+| Grid Search Execution Time | < 2 minutes (100 combinations) | Server-side timing logs |
+| Daily digest send time | < 5 minutes for all users | Job scheduler logs |
+| Webhook push latency | < 10 seconds (HTTP timeout) | Notification log |
+| Post-mortem job completion | < 30 minutes for nightly batch | Job scheduler logs |
+| API Response Time (health) | < 100ms | Ping monitoring |
+| Page Load Time | < 2 seconds (Time to Interactive) | Lighthouse |
+| Concurrent Users | 5 simultaneous research workflows | Load testing |
+| Uptime | > 99% (excluding planned maintenance) | Uptime monitoring |
+| Data Freshness | Price data < 15 minutes delayed (free tier) | Data timestamp validation |
+
+---
+
+## 9. Testing Strategy
+
+### 9.1 Unit Tests
+
+| Component | Coverage Target | Key Test Cases |
+|-----------|----------------|----------------|
+| Agent prompts | 100% prompt templates | Output schema validation for 10 sample tickers |
+| RAG pipeline | 90% code coverage | Chunking consistency, retrieval relevance, embedding quality |
+| Pattern Agent | 90% code coverage | Synthetic test charts with known patterns (textbook H&S, double top); confidence calibration; rejection of noise charts |
+| Reflection Agent | 95% code coverage | Post-mortem narrative generation for known outcomes; correct directional_correct flag; SPY benchmark math |
+| Backtest engine | 95% code coverage | Known-result validation (AAPL 2020-2023 momentum); edge cases (delisted tickers, insufficient data) |
+| Risk calculations | 100% mathematical functions | Kelly criterion boundary conditions, VaR accuracy against historical data |
+| LLM Router | 100% code coverage | Fallback chain on each provider failure; cost computation accuracy; structured output parsing |
+| Notification jobs | 90% code coverage | Digest deduplication; webhook HMAC signature correctness; retry logic; quiet-day behavior |
+| API endpoints | 100% endpoints | Input validation, error handling, response schema compliance |
+
+### 9.2 Integration Tests
+
+| Flow | Test Description |
+|------|-----------------|
+| End-to-end research | Submit ticker → verify all 5 agents execute → verify report schema → verify persistence |
+| Pattern Agent with vision | Render chart for AAPL → submit to vision LLM → verify PatternAnalysis schema → verify image persisted |
+| Reflection memory closure | Create fake signal dated 30 trading days ago → run post-mortem job → verify post-mortem record → run new research → verify reflection context in synthesis prompt |
+| Backtest + research | Trigger research → click backtest → verify parameters pre-filled → verify results render → run research again → verify backtest context injected |
+| Signal generation | Trigger signal → verify debate executes → verify risk metrics → verify signal schema |
+| LLM fallback | Mock Anthropic 503 → verify OpenAI fallback executes → verify cost telemetry attributes to correct provider |
+| Data fallback | Block Alpaca API → verify yfinance fallback activates → verify report still generates |
+| Email digest end-to-end | Create signal change → trigger digest job → verify email sent via Resend test mode → verify notification_log record |
+| Webhook delivery | Configure test webhook (httpbin.org) → trigger signal change → verify POST with correct signature → verify response logged |
+| Checkpoint resume | Kill pipeline mid-run → verify state persisted → resume → verify only incomplete agents re-run |
+
+### 9.3 Signal Accuracy Validation
+
+**Methodology**
+
+1. Generate signals for 50 S&P 500 tickers at Week 12.
+2. Track 30-day forward returns for each signal.
+3. Calculate directional accuracy: % of signals where price moved in predicted direction.
+4. Calculate conviction calibration: correlation between conviction score and actual return magnitude.
+5. Track accuracy with and without Pattern Agent input to determine its incremental value.
+6. Track accuracy correlation with prior post-mortem "calibration adjustment" suggestions.
+
+**Targets**: > 60% directional accuracy, > 0.3 conviction calibration correlation. If Pattern Agent does not contribute > 2% accuracy uplift, reconsider keeping it in MVP (cost-benefit review at Week 13).
+
+---
+
+## 10. Security & Compliance
+
+### 10.1 Security Requirements
+
+| Requirement | Implementation | Priority |
+|-------------|---------------|----------|
+| API key storage | Environment variables, never committed to repo | Must |
+| HTTPS enforcement | Railway.app / EC2 with TLS certificate | Must |
+| Input validation | Pydantic schema validation on all endpoints | Must |
+| Rate limiting | 10 requests/minute per IP (research), 30/minute (backtest) | Must |
+| Error sanitization | No stack traces or internal details in client-facing errors | Must |
+| Dependency scanning | Dependabot + `safety check` in CI | Should |
+| Webhook URL validation | Block private IP ranges (RFC 1918), localhost, metadata endpoints; allowlist HTTPS only | Must |
+| Webhook secret rotation | User can rotate webhook secret without losing webhook URL | Should |
+| Email verification | Confirm email address via double opt-in before sending digests | Must |
+| Unsubscribe handling | One-click unsubscribe link in every email; respects User-Agent and List-Unsubscribe headers | Must |
+
+### 10.2 Compliance Requirements
+
+| Requirement | Implementation | Priority |
+|-------------|---------------|----------|
+| Disclaimer | "This is for research purposes only, not investment advice" on every report and email | Must |
+| No trade execution | Product does not connect to brokers or execute trades | Must |
+| Audit logging | All signal generations logged with timestamp, inputs, outputs | Should |
+| Data retention | User can delete all their data (GDPR compliance prep) | Should |
+| Email compliance | CAN-SPAM compliance (unsubscribe, physical address); GDPR if EU users (consent, right to deletion) | Must |
+
+### 10.3 Post-MVP Security (v2)
+
+- Multi-factor authentication (MFA)
+- Role-based access control (RBAC)
+- API key management with rotation
+- SOC 2 Type II preparation
+- Penetration testing
+
+---
+
+## 11. Deployment Architecture
+
+### 11.1 MVP Deployment (Single Node)
+
+```
+[Railway.app / EC2 t3.xlarge]
+    ├── Next.js frontend (port 3000, behind Nginx)
+    ├── FastAPI backend (port 8000, Uvicorn workers=4)
+    ├── APScheduler (in-process)
+    │       ├── 5:30pm ET: nightly_postmortem_job
+    │       └── 7:00am ET: daily_digest_job
+    ├── ChromaDB (local file, embedded)
+    ├── DuckDB (local file, ./data/)
+    ├── Chart cache (./data/charts/, retention 7 days)
+    ├── LangGraph checkpoints (./data/checkpoints/, SQLite)
+    └── Log files (./logs/)
+
+External services:
+    ├── Resend.com (email delivery)
+    ├── Anthropic API (primary LLM)
+    ├── OpenAI API (LLM fallback + embeddings)
+    ├── Google API (LLM fallback tier 2)
+    └── User-configured webhooks (outbound HTTP)
+```
+
+**Docker Compose**
+
+```yaml
+version: '3.8'
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+      - "8000:8000"
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+      - ALPACA_API_KEY=${ALPACA_API_KEY}
+      - NEWSAPI_KEY=${NEWSAPI_KEY}
+      - RESEND_API_KEY=${RESEND_API_KEY}
+      - EMAIL_FROM_ADDRESS=${EMAIL_FROM_ADDRESS}
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    restart: unless-stopped
+```
+
+### 11.2 Environment Configuration
+
+| Variable | Description | MVP Default |
+|----------|-------------|-------------|
+| `ANTHROPIC_API_KEY` | Claude API access | Required |
+| `OPENAI_API_KEY` | LLM fallback + embeddings | Required |
+| `GOOGLE_API_KEY` | LLM fallback tier 2 | Optional |
+| `ALPACA_API_KEY` / `ALPACA_SECRET_KEY` | Alpaca market data | Required |
+| `NEWSAPI_KEY` | NewsAPI access | Required |
+| `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` | Reddit API | Optional |
+| `RESEND_API_KEY` | Email delivery | Required |
+| `EMAIL_FROM_ADDRESS` | Verified sender address | Required |
+| `DATABASE_PATH` | DuckDB file location | `./data/quant_terminal.db` |
+| `CHROMADB_PATH` | ChromaDB persistence | `./data/chromadb/` |
+| `LANGGRAPH_CHECKPOINT_PATH` | Checkpoint SQLite location | `./data/checkpoints/` |
+| `CHART_CACHE_PATH` | Rendered chart cache | `./data/charts/` |
+| `LOG_LEVEL` | Logging verbosity | `INFO` |
+| `MAX_CONCURRENT_RESEARCH` | Parallel research limit | `3` |
+| `LLM_MODEL_FAST` | Fast/cheap model | `claude-haiku-4-5-20251001` |
+| `LLM_MODEL_REASONING` | Reasoning model | `claude-sonnet-4-6` |
+| `LLM_MODEL_VISION` | Vision-capable model for Pattern Agent | `claude-sonnet-4-6` |
+| `ENABLE_SENTIMENT` | Reddit sentiment agent | `true` |
+| `ENABLE_PATTERN_AGENT` | Vision-based Pattern Agent toggle | `true` |
+| `ENABLE_REFLECTION_MEMORY` | Post-mortem job toggle | `true` |
+| `ENABLE_DAILY_DIGEST` | Email digest job toggle | `true` |
+| `CACHE_TTL_SECONDS` | API response cache | `300` |
+| `PATTERN_CACHE_HOURS` | Pattern Agent chart cache TTL | `24` |
+
+---
+
+## 12. Monitoring & Observability
+
+### 12.1 Logging
+
+| Layer | Implementation | What to Log |
+|-------|---------------|-------------|
+| Application | Loguru (structured JSON) | All API requests, agent executions, LLM calls, errors |
+| LLM | LangSmith tracing | Full agent traces, token usage, latency per call, prompt/response pairs |
+| Performance | Custom timing middleware | Endpoint latency, agent stage latency, DB query time |
+| Errors | Sentry integration | Stack traces, user context, reproduction steps |
+
+### 12.2 Key Metrics & Alert Thresholds
+
+| Metric | Alert Threshold | Action If Breached |
+|--------|----------------|--------------------|
+| Report generation P95 latency | > 90 seconds | Investigate slow agent; enable model routing to Haiku |
+| Claude API daily cost | > $15/day | Enable aggressive caching; disable Pattern Agent temporarily |
+| Error rate (5xx) | > 5% of requests | Rollback recent deployment; check data source health |
+| DuckDB file size | > 10GB | Archive old reports; alert for migration planning |
+| API rate limit hits | > 10/hour | Enable fallback data sources; reduce request frequency |
+| LLM fallback rate | > 5% of requests | Investigate primary provider health; check API status pages |
+| Daily digest delivery rate | < 95% | Check Resend.com status; review bounce/spam log |
+| Post-mortem job completion | < 100% per night | Manual retry for failed signals; check trading day calendar |
+| Webhook failure rate per user | > 50% over 24h | Auto-disable webhook; notify user via email |
+| Pattern Agent vision cost | > $3/day | Increase chart cache TTL; raise confidence threshold |
+
+### 12.3 Cost Monitoring
+
+Daily cost breakdown (logged automatically):
+
+```
+2026-05-19 Cost Report:
+- Claude API:        $4.20  (140K input tokens, 35K output tokens)
+- Claude Vision:     $0.55  (22 chart analyses)
+- OpenAI API:        $0.18  (fallback) + $0.12 (embeddings)
+- Google API:        $0.02  (fallback tier 2)
+- Alpaca API:        $0.00  (free tier)
+- NewsAPI:           $0.00  (free tier, 23/100 requests used)
+- Resend.com email:  $0.05  (50 emails sent)
+- Infrastructure:    $3.50  (EC2 t3.xlarge prorated)
+- TOTAL:             $8.62
+```
+
+Monthly projection at full beta scale: ~$260.
+
+---
+
+## 13. Build Plan: Week-by-Week
+
+### Phase 1: Weeks 1-6
+
+| Week | Deliverables | Exit Criteria |
+|------|-------------|---------------|
+| W1 | Project scaffold (Next.js + FastAPI), Docker setup, DuckDB schema, Alpaca data ingestion, **LLM Provider Abstraction Layer** | Can fetch and store AAPL daily OHLCV; LLM router works across Anthropic + OpenAI |
+| W2 | ChromaDB setup, SEC EDGAR integration, filing download + chunking + embedding, **LangGraph checkpoint persistence** | Can retrieve relevant 10-K excerpts via RAG for AAPL; can resume a crashed pipeline |
+| W3 | Fundamental Analyst Agent, Technical Analyst Agent (TA-Lib integration), **Chart rendering pipeline (Plotly server-side)** | Both agents produce valid schema output; chart PNG rendering works |
+| W4 | News Analyst Agent (NewsAPI + VADER), Sentiment Analyst Agent (Reddit + VADER), **Pattern Agent (vision-based)** | All 5 agents run in parallel and complete successfully |
+| W5 | Synthesis Agent with historical signal context, **Reflection Agent (read-only at this stage)**, report UI page, history persistence | End-to-end: ticker input → rendered report in <90s with all 5 sections + reflection panel |
+| W6 | Polish UI, latency optimization, beta onboarding materials | 5 beta users complete research workflow successfully |
+
+### Phase 2: Weeks 7-10
+
+| Week | Deliverables | Exit Criteria |
+|------|-------------|---------------|
+| W7 | VectorBT integration, momentum strategy implementation, backtest endpoint | Backtest runs for AAPL and returns valid metrics |
+| W8 | Backtest UI (metrics cards + equity curve chart), parameter controls, **backtest context injection into Synthesis prompt** | User can configure and run backtest; subsequent research references backtest results |
+| W9 | Parameter grid search, strategy comparison table | Grid search completes <2 min; comparison table renders |
+| W10 | Polish, performance optimization, backtest edge case handling | 30s backtest latency consistently; beta users validate |
+
+### Phase 3: Weeks 11-14
+
+| Week | Deliverables | Exit Criteria |
+|------|-------------|---------------|
+| W11 | Bull/Bear debate agents, Reflection Agent (debate variant), debate transcript UI | Debate produces structured bull + bear + reflection output |
+| W12 | Risk Agent (Kelly, VaR, position sizing), Signal Output schema, **Nightly Post-Mortem job (APScheduler)** | Signal includes direction + conviction + position size; first post-mortems generate successfully |
+| W13 | Watchlist feature (CRUD, re-trigger, tracking), signal history, **Daily Email Digest job + Resend integration + email templates** | User can manage 50-ticker watchlist; first daily digests deliver to beta users |
+| W14 | **Webhook push implementation**, signal accuracy tracking, final polish, beta expansion | 50+ signals tracked; 5-10 active beta users; webhook works for power users; accuracy measurement underway |
+
+---
+
+## 14. Appendices
+
+### Appendix A: Glossary (Technical Terms)
+
+| Term | Definition |
+|------|-----------|
+| Agent | An LLM-powered function with a specific role, tools, and prompt template |
+| APScheduler | Python library for in-process cron job scheduling |
+| Backtest | Simulation of a trading strategy against historical data |
+| Checkpoint | A persisted snapshot of LangGraph state allowing crash-resume mid-pipeline |
+| ChromaDB | An open-source vector database for storing and querying embeddings |
+| Conviction Score | A 0.0-1.0 measure of confidence in a directional signal |
+| DuckDB | An in-process analytical database (like SQLite for analytics) |
+| HMAC | Hash-based Message Authentication Code — used for webhook signature verification |
+| Kelly Criterion | A formula for determining optimal position sizing based on edge and odds |
+| LangGraph | A framework for building state machine-based agent workflows |
+| OHLCV | Open, High, Low, Close, Volume — standard financial price data format |
+| Pattern Agent | Vision-based agent that identifies classical chart patterns from rendered images |
+| Plotly | Python charting library used for server-side chart rendering |
+| Post-Mortem | Automated 30-day forward review of a signal's accuracy and lessons learned |
+| RAG | Retrieval-Augmented Generation — grounding LLM responses in retrieved documents |
+| Reflection Memory | The loop by which past signal outcomes feed back into future agent prompts |
+| Resend.com | Modern transactional email API used for daily digest delivery |
+| Sharpe Ratio | Risk-adjusted return metric (return / volatility) |
+| Synthesis Report | The unified output combining all analyst agent assessments |
+| VaR | Value at Risk — maximum expected loss at a given confidence level |
+| VectorBT | A high-performance Python backtesting library using vectorized NumPy operations |
+| Webhook | HTTP callback to a user-configured URL for push notifications |
+
+### Appendix B: Data Provider Comparison
+
+| Provider | Data Type | Free Tier | Paid Tier | Rate Limit | Quality |
+|----------|-----------|-----------|-----------|------------|---------|
+| Alpaca | US equities, ETFs | Yes (signup required) | Pro: $9-29/mo | 200/min free | Excellent |
+| yfinance | US equities, global | Unlimited | N/A | Unofficial | Good (community) |
+| Polygon.io | US equities, options | 5 API calls/min | Starter: $29/mo | 5/min free | Excellent |
+| SEC EDGAR | Filings (10-K, 10-Q, etc.) | Unlimited | N/A | 10 requests/sec | Authoritative |
+| NewsAPI | News headlines | 100 requests/day | 10K/mo: $449/mo | 100/day free | Good |
+| Reddit API | Social media posts | 100 queries/min | Varied | 100/min | Community |
+| FRED | Macroeconomic data | Unlimited | N/A | 120 requests/min | Authoritative |
+
+### Appendix C: LLM Model Selection Matrix
+
+| Task | Model | Why | Approx Cost per 1K Calls |
+|------|-------|-----|--------------------------|
+| Data extraction, JSON generation | Claude Haiku 4.5 | Fast, cheap, reliable for structured output | ~$6 |
+| Complex reasoning, synthesis, debate | Claude Sonnet 4.6 | Best financial reasoning, optimal cost/quality | ~$25 |
+| Vision (Pattern Agent) | Claude Sonnet 4.6 with vision | Best balance for chart analysis | ~$25 + image cost |
+| Edge cases, quality checks | Claude Opus 4.7 | State-of-the-art reasoning for difficult cases | ~$100 |
+| Embeddings | text-embedding-3-small | Best cost/quality for RAG | ~$0.20 |
+
+### Appendix D: Borrowed Concepts Attribution (Engineering Reference)
+
+The MVP incorporates four concepts from open-source competitors. The concepts themselves are not copyrightable; the implementations are entirely original. Attribution is recorded here for engineering team clarity:
+
+| Concept | Source | Implementation Location in PRD |
+|---------|--------|-------------------------------|
+| Vision-based chart pattern recognition | QuantAgent (Xiong et al., 2025, arXiv:2509.09995) | §4.6 Pattern Agent |
+| Reflection memory loop with realized return feedback | TradingAgents (Xiao et al., 2024, arXiv:2412.20138) | §4.7 Reflection Agent + §6.5 Nightly Post-Mortem Job |
+| LangGraph checkpoint persistence | TradingAgents v0.2.4 release notes | §4.1 User Flow + §4.9 State Machine + §11.1 Deployment Architecture |
+| Push-notification distribution (email/webhook) | daily_stock_analysis (ZhuLinsen, GitHub) | §6.6 Daily Email Digest + §6.7 Webhook Push |
+
+---
+
+**End of Product Requirements Document — v3.0**
+
+This PRD defines the complete technical specification for the AI Quant Research Terminal MVP. For business rationale, competitive positioning, monetization, and go-to-market strategy, refer to the companion Business Requirements Document (BRD v3.0).
