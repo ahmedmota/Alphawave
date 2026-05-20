@@ -1004,3 +1004,21 @@ When starting a session, read CLAUDE.md first, then the phase plan for the curre
 This playbook is intentionally smaller than the parent. If you find yourself wishing it had a step the parent has, ask: would adding that step actually make the MVP ship better, or does it just feel safer? Default to less ceremony.
 
 Revisit this file at the end of Phase 3. If the MVP shipped and beta validation worked, evolve toward the full parent playbook for v2. Until then, this is the playbook.
+
+## Skill routing
+
+When the user's request matches an available skill, invoke it via the Skill tool. When in doubt, invoke the skill.
+
+Key routing rules:
+- Product ideas/brainstorming → invoke /office-hours
+- Strategy/scope → invoke /plan-ceo-review
+- Architecture → invoke /plan-eng-review
+- Design system/plan review → invoke /design-consultation or /plan-design-review
+- Full review pipeline → invoke /autoplan
+- Bugs/errors → invoke /investigate
+- QA/testing site behavior → invoke /qa or /qa-only
+- Code review/diff check → invoke /review
+- Visual polish → invoke /design-review
+- Ship/deploy/PR → invoke /ship or /land-and-deploy
+- Save progress → invoke /context-save
+- Resume context → invoke /context-restore
