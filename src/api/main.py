@@ -15,6 +15,18 @@ from src.db.schema import init_db
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    missing = [
+        k for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY")
+        if not os.getenv(k, "").strip()
+    ]
+    if len(missing) == 2:
+        raise RuntimeError(
+            f"No LLM provider configured. Set at least one of: {', '.join(missing)}"
+        )
+    if missing:
+        import warnings
+        warnings.warn(f"LLM key not set: {missing[0]} — running on single provider only")
+
     init_db()
     yield
 

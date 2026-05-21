@@ -17,6 +17,14 @@ blocked the entire uvicorn event loop for the ~60s API call duration. During tha
 serve ANY request including GET /. Fixed: switched to `AsyncAnthropic` with `await` in `src/api/routes/gap.py`.
 Also hardened Next.js rewrite proxy default from `localhost` to `127.0.0.1` to avoid IPv6/IPv4 ambiguity on WSL.
 
+2026-05-21 W2.3 ✓  POST /api/v1/internal/ingest?ticker=AAPL → 200; 501 rows in ohlcv; re-ingest still 501 (no duplicates). Source=yfinance (Alpaca keys not configured).
+2026-05-21 W2.2 ✓  init_db ok; 9 tables present (8 plan + ohlcv); concurrent writes 2/2 without lock exception; idempotent (3× re-run clean). Note: GENERATED ALWAYS AS IDENTITY unsupported in DuckDB 1.5.3 — using sequences.
+2026-05-21 W2.1 ⚠  Dockerfile + docker-compose.yml created; ./data:/app/data volume covers chromadb + quant_terminal.db; git status shows no .env; health → {"status":"healthy","version":"1.0.0"} via uvicorn. docker-compose up --build DEFERRED: Docker Desktop WSL integration not enabled. Enable it (Docker Desktop → Settings → Resources → WSL Integration) and re-run acceptance check.
+
+### W1.3/W1.2 regression fixes (same session)
+- W1.3: Next.js rewrite proxy dropped socket on large filings (NVDA 429K chars). Fixed with Route Handler at app/api/gap/route.ts using AbortSignal.timeout(150_000).
+- W1.2: coverage_score missing from Claude response under context pressure. Fixed with model_validator that computes it from distinct gap categories.
+
 ## Notes
 
 ### TA-Lib system dependency
