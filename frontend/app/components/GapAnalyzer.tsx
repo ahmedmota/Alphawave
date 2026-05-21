@@ -1,0 +1,294 @@
+"use client";
+
+import { useState } from "react";
+
+// ── Types ──────────────────────────────────────────────────────────────────
+
+interface ResearchGap {
+  category: string;
+  severity: "HIGH" | "MEDIUM" | "LOW";
+  excerpt: string;
+  source_ref: string;
+  what_to_check: string;
+}
+
+interface RedFlag {
+  flag: string;
+  source_ref: string;
+  severity: "HIGH" | "MEDIUM";
+}
+
+interface GapAnalysisOutput {
+  gaps_detected: ResearchGap[];
+  coverage_score: number;
+  red_flags: RedFlag[];
+  what_to_investigate_next: string[];
+  directional_view?: { direction: "BULLISH" | "BEARISH" | "NEUTRAL"; conviction: number };
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+
+const SEVERITY_STYLES: Record<string, string> = {
+  HIGH:   "bg-red-700    text-white",
+  MEDIUM: "bg-amber-600  text-white",
+  LOW:    "bg-gray-500   text-white",
+};
+
+const DIRECTION_STYLES: Record<string, string> = {
+  BULLISH: "text-emerald-700",
+  BEARISH: "text-red-700",
+  NEUTRAL: "text-gray-600",
+};
+
+function pct(n: number) { return `${Math.round(n * 100)}%`; }
+
+// ── Sub-components ─────────────────────────────────────────────────────────
+
+function SeverityBadge({ s }: { s: string }) {
+  return (
+    <span className={`inline-block px-2 py-0.5 text-xs font-semibold rounded tracking-wide ${SEVERITY_STYLES[s] ?? SEVERITY_STYLES.LOW}`}>
+      {s}
+    </span>
+  );
+}
+
+function GapCard({ gap }: { gap: ResearchGap }) {
+  return (
+    <div className="gap-card border border-gray-200 rounded-lg p-5 space-y-3">
+      <div className="flex items-start gap-3">
+        <SeverityBadge s={gap.severity} />
+        <h3 className="font-semibold text-sm leading-snug">{gap.category}</h3>
+      </div>
+      <blockquote className="border-l-2 border-gray-300 pl-3 text-sm text-gray-700 italic leading-relaxed">
+        "{gap.excerpt}"
+      </blockquote>
+      <p className="text-xs font-mono text-gray-500 bg-gray-50 rounded px-2 py-1 inline-block">
+        {gap.source_ref}
+      </p>
+      <div className="text-sm text-gray-800">
+        <span className="font-medium">→ Verify: </span>
+        {gap.what_to_check}
+      </div>
+    </div>
+  );
+}
+
+function CoverageBar({ score }: { score: number }) {
+  return (
+    <div className="flex items-center gap-3">
+      <div className="flex-1 h-1.5 bg-gray-200 rounded-full overflow-hidden">
+        <div
+          className="h-full bg-gray-800 rounded-full transition-all"
+          style={{ width: pct(score) }}
+        />
+      </div>
+      <span className="text-sm font-semibold tabular-nums">{pct(score)}</span>
+    </div>
+  );
+}
+
+// ── Main component ─────────────────────────────────────────────────────────
+
+export default function GapAnalyzer() {
+  const [ticker, setTicker]   = useState("");
+  const [loading, setLoading] = useState(false);
+  const [result,  setResult]  = useState<GapAnalysisOutput | null>(null);
+  const [error,   setError]   = useState<string | null>(null);
+  const [ran,     setRan]     = useState("");
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const t = ticker.trim().toUpperCase();
+    if (!t) return;
+
+    setLoading(true);
+    setResult(null);
+    setError(null);
+
+    try {
+      const base = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+      const res  = await fetch(`${base}/api/gap?ticker=${encodeURIComponent(t)}`, {
+        method: "POST",
+      });
+
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.detail ?? `HTTP ${res.status}`);
+      }
+
+      const data: GapAnalysisOutput = await res.json();
+      setResult(data);
+      setRan(t);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unknown error");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const high   = result?.gaps_detected.filter(g => g.severity === "HIGH")   ?? [];
+  const medium = result?.gaps_detected.filter(g => g.severity === "MEDIUM") ?? [];
+  const low    = result?.gaps_detected.filter(g => g.severity === "LOW")    ?? [];
+
+  return (
+    <div className="min-h-screen bg-white">
+      {/* Header */}
+      <header className="no-print border-b border-gray-200 px-6 py-4">
+        <div className="max-w-3xl mx-auto flex items-center justify-between">
+          <div>
+            <p className="text-xs uppercase tracking-widest text-gray-400 font-medium">AI Quant</p>
+            <h1 className="text-lg font-bold leading-tight">Research Terminal</h1>
+          </div>
+          <form onSubmit={handleSubmit} className="flex gap-2">
+            <input
+              type="text"
+              value={ticker}
+              onChange={e => setTicker(e.target.value.toUpperCase())}
+              placeholder="Ticker — e.g. AAPL"
+              maxLength={6}
+              required
+              className="w-36 border border-gray-300 rounded px-3 py-1.5 text-sm font-mono
+                         focus:outline-none focus:ring-1 focus:ring-gray-800 focus:border-gray-800
+                         placeholder:text-gray-400"
+            />
+            <button
+              type="submit"
+              disabled={loading || !ticker.trim()}
+              className="px-4 py-1.5 bg-gray-900 text-white text-sm rounded
+                         hover:bg-gray-700 disabled:opacity-40 transition-colors"
+            >
+              {loading ? "Analysing…" : "Analyse"}
+            </button>
+          </form>
+        </div>
+      </header>
+
+      <main className="max-w-3xl mx-auto px-6 py-8">
+
+        {/* Idle state */}
+        {!loading && !result && !error && (
+          <div className="text-center py-20 text-gray-400 no-print">
+            <p className="text-4xl mb-3">⌕</p>
+            <p className="text-sm">Enter a ticker above to detect research gaps in the latest 10-K.</p>
+            <p className="text-xs mt-1">Powered by SEC EDGAR + Claude Sonnet · ~60 s per report</p>
+          </div>
+        )}
+
+        {/* Loading */}
+        {loading && (
+          <div className="text-center py-20 text-gray-500 no-print">
+            <div className="inline-block w-5 h-5 border-2 border-gray-300 border-t-gray-800 rounded-full animate-spin mb-4" />
+            <p className="text-sm">Downloading 10-K and running gap analysis…</p>
+            <p className="text-xs mt-1 text-gray-400">This takes ~60 s — reading the full filing</p>
+          </div>
+        )}
+
+        {/* Error */}
+        {error && !loading && (
+          <div className="border border-red-200 bg-red-50 rounded-lg px-5 py-4 no-print">
+            <p className="text-sm font-semibold text-red-700 mb-1">Analysis failed</p>
+            <p className="text-sm text-red-600">{error}</p>
+          </div>
+        )}
+
+        {/* Report */}
+        {result && !loading && (
+          <article className="space-y-8">
+
+            {/* Report header (visible in print) */}
+            <div className="flex items-start justify-between border-b border-gray-200 pb-5">
+              <div>
+                <h2 className="text-2xl font-bold">{ran}</h2>
+                <p className="text-sm text-gray-500 mt-0.5">
+                  Research Gap Analysis · {result.gaps_detected.length} gaps detected
+                </p>
+              </div>
+              {result.directional_view && (
+                <div className="text-right">
+                  <p className={`text-lg font-bold ${DIRECTION_STYLES[result.directional_view.direction]}`}>
+                    {result.directional_view.direction}
+                  </p>
+                  <p className="text-xs text-gray-400">
+                    {pct(result.directional_view.conviction)} conviction
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Coverage score */}
+            <div>
+              <p className="text-xs uppercase tracking-widest text-gray-400 font-medium mb-2">
+                5-Category Coverage
+              </p>
+              <CoverageBar score={result.coverage_score} />
+              <p className="text-xs text-gray-400 mt-1">
+                Management · Debt · Going-concern · Concentration · Litigation
+              </p>
+            </div>
+
+            {/* Gaps by severity */}
+            {[
+              { label: "High Severity", items: high },
+              { label: "Medium Severity", items: medium },
+              { label: "Low Severity", items: low },
+            ].map(({ label, items }) =>
+              items.length > 0 ? (
+                <section key={label}>
+                  <h3 className="text-xs uppercase tracking-widest text-gray-400 font-medium mb-3">
+                    {label} ({items.length})
+                  </h3>
+                  <div className="space-y-3">
+                    {items.map((g, i) => <GapCard key={i} gap={g} />)}
+                  </div>
+                </section>
+              ) : null
+            )}
+
+            {/* What to investigate next */}
+            {result.what_to_investigate_next.length > 0 && (
+              <section>
+                <h3 className="text-xs uppercase tracking-widest text-gray-400 font-medium mb-3">
+                  Investigation Checklist
+                </h3>
+                <ol className="space-y-2">
+                  {result.what_to_investigate_next.map((item, i) => (
+                    <li key={i} className="flex gap-3 text-sm">
+                      <span className="text-gray-400 tabular-nums shrink-0">{i + 1}.</span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
+
+            {/* Red flags */}
+            {result.red_flags.length > 0 && (
+              <section>
+                <h3 className="text-xs uppercase tracking-widest text-gray-400 font-medium mb-3">
+                  Red Flags
+                </h3>
+                <div className="space-y-2">
+                  {result.red_flags.map((rf, i) => (
+                    <div key={i} className="flex items-start gap-2 text-sm">
+                      <SeverityBadge s={rf.severity} />
+                      <div>
+                        <p>{rf.flag}</p>
+                        <p className="text-xs font-mono text-gray-400">{rf.source_ref}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Print footer */}
+            <div className="border-t border-gray-200 pt-4 text-xs text-gray-400">
+              AI Quant Research Terminal · Generated from SEC EDGAR public filings ·
+              Not financial advice
+            </div>
+          </article>
+        )}
+      </main>
+    </div>
+  );
+}
