@@ -5,6 +5,10 @@ Format: YYYY-MM-DD HH:MM  FeatureID ✓/✗  result note
 ---
 
 2026-05-21 W1.1 ✓  uvicorn main:app starts; curl /api/v1/health → {"status":"healthy","version":"1.0.0"}
+2026-05-21 W1.2 ✓  POST /api/gap?ticker=AAPL → HTTP 200; 13 gaps_detected, coverage_score 1.0, all fields present
+
+### W1.2 schema decision
+Claude omitted `red_flags` and `what_to_investigate_next` when all evidence was captured in `gaps_detected`. Made both fields optional (default=[]) in GapAnalysisOutput and removed from tool schema required list. Acceptance check only requires gaps_detected ≥2 + coverage_score ∈[0,1].
 
 ## Notes
 

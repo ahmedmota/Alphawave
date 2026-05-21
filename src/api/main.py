@@ -1,6 +1,8 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from src.api.routes.gap import router as gap_router
+
 app = FastAPI(
     title="AI Quant Research Terminal",
     version="1.0.0",
@@ -14,6 +16,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+app.include_router(gap_router)
 
 
 @app.get("/api/v1/health")
