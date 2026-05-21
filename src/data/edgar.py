@@ -86,6 +86,62 @@ def _download_sync(ticker: str, form: str) -> str:
     raise ValueError(f"Could not extract text from {form} for {ticker}")
 
 
+def _download_sections_sync(ticker: str, form: str) -> list[tuple[str, str, str]]:
+    """
+    Returns list of (label, text, accession_no) for each extracted section.
+    Falls back to a single ("full_text", text, accession_no) tuple if sections unavailable.
+    """
+    from edgar import Company, set_identity
+
+    set_identity(_edgar_identity())
+    company = Company(ticker.upper())
+    filings = company.get_filings(form=form)
+
+    if not filings or len(filings) == 0:
+        raise ValueError(f"No {form} filings found for {ticker}")
+
+    latest = filings[0]
+    accession_no = getattr(latest, "accession_no", "") or getattr(latest, "accession_number", "unknown")
+
+    try:
+        tenk = latest.obj()
+        sections = tenk.sections
+        parts: list[tuple[str, str, str]] = []
+        for key, label in _KEY_SECTION_KEYS:
+            sec = sections.get(key)
+            if sec:
+                text = sec.text()
+                if text and len(text) > 500:
+                    parts.append((label, text, accession_no))
+        if parts:
+            total = sum(len(t) for _, t, _ in parts)
+            logger.info(
+                f"{ticker} {form} extracted {len(parts)} sections, "
+                f"{total:,} chars total from key sections"
+            )
+            return parts
+    except Exception as exc:
+        logger.debug(f"{ticker} {form} section extraction failed: {exc}")
+
+    # Fallback: full text as single section
+    for method, fn in [("markdown", lambda f: f.markdown()), ("text", lambda f: f.text())]:
+        try:
+            content = fn(latest)
+            if content and len(content) > 1000:
+                if len(content) > _FALLBACK_MAX_CHARS:
+                    content = content[:_FALLBACK_MAX_CHARS]
+                return [("full_text", content, accession_no)]
+        except Exception as exc:
+            logger.debug(f"{ticker} {form} {method}() failed: {exc}")
+
+    raise ValueError(f"Could not extract text from {form} for {ticker}")
+
+
 async def download_filing(ticker: str, form: str = "10-K") -> str:
     """Download and extract the latest SEC filing (runs in thread pool)."""
     return await asyncio.to_thread(_download_sync, ticker, form)
+
+
+async def download_sections(ticker: str, form: str = "10-K") -> list[tuple[str, str, str]]:
+    """Download filing and return (label, text, accession_no) per section."""
+    return await asyncio.to_thread(_download_sections_sync, ticker, form)

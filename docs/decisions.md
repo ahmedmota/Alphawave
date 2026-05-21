@@ -29,6 +29,7 @@ Also hardened Next.js rewrite proxy default from `localhost` to `127.0.0.1` to a
 
 2026-05-21 perf ✓  EDGAR section extraction: AAPL 700K→94K chars (23K tokens), NVDA 700K→153K chars (38K tokens); download 6-8s; expected P95 total <40s vs prior 90-120s. Falls back to 200K-char cap if TenK.sections unavailable.
 
+2026-05-21 W3.2 ✓  ingest_ticker('AAPL') → 4 sections, 46 chunks stored in aapl_sec; query_collection('aapl_sec','revenue growth...',3) → 3 results, snippet contains financial content.
 2026-05-21 W3.1 ✓  get_or_create_collection('aapl_sec').count() → 0; download_filing('AAPL','10-K') → True True (94,740 chars, contains 'Risk Factors'); no state leak on re-run.
 
 ## Notes

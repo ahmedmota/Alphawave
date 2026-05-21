@@ -6,6 +6,7 @@ import chromadb
 from chromadb import Collection
 
 _DEFAULT_PATH = os.getenv("CHROMADB_PATH", "./data/chromadb")
+_EMBED_MODEL = "text-embedding-3-small"
 
 
 @lru_cache(maxsize=1)
@@ -29,6 +30,17 @@ def delete_collection(name: str) -> None:
         pass
 
 
+def _embed_query(text: str) -> list[float] | None:
+    """Embed a query string with OpenAI if key is available, else return None."""
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        return None
+    from openai import OpenAI  # sync client — only for query-time convenience
+    client = OpenAI(api_key=api_key)
+    response = client.embeddings.create(model=_EMBED_MODEL, input=[text])
+    return response.data[0].embedding
+
+
 def query_collection(
     name: str,
     query_text: str,
@@ -38,13 +50,19 @@ def query_collection(
     col = get_or_create_collection(name)
     if col.count() == 0:
         return []
-    kwargs: dict = {"query_texts": [query_text], "n_results": min(n_results, col.count())}
+
+    n = min(n_results, col.count())
+    embedding = _embed_query(query_text)
+
+    kwargs: dict = {"n_results": n, "include": ["documents", "metadatas", "distances"]}
+    if embedding is not None:
+        kwargs["query_embeddings"] = [embedding]
+    else:
+        kwargs["query_texts"] = [query_text]
     if where:
         kwargs["where"] = where
-    result = col.query(
-        include=["documents", "metadatas", "distances"],
-        **kwargs,
-    )
+
+    result = col.query(**kwargs)
     docs = result["documents"][0]
     metas = result["metadatas"][0]
     dists = result["distances"][0]
