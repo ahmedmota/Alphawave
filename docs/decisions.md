@@ -27,6 +27,8 @@ Also hardened Next.js rewrite proxy default from `localhost` to `127.0.0.1` to a
 - W1.3: Next.js rewrite proxy dropped socket on large filings (NVDA 429K chars). Fixed with Route Handler at app/api/gap/route.ts using AbortSignal.timeout(150_000).
 - W1.2: coverage_score missing from Claude response under context pressure. Fixed with model_validator that computes it from distinct gap categories.
 
+2026-05-21 perf ✓  EDGAR section extraction: AAPL 700K→94K chars (23K tokens), NVDA 700K→153K chars (38K tokens); download 6-8s; expected P95 total <40s vs prior 90-120s. Falls back to 200K-char cap if TenK.sections unavailable.
+
 ## Notes
 
 ### TA-Lib system dependency
