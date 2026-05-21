@@ -102,6 +102,9 @@ def _download_sections_sync(ticker: str, form: str) -> list[tuple[str, str, str]
 
     latest = filings[0]
     accession_no = getattr(latest, "accession_no", "") or getattr(latest, "accession_number", "unknown")
+    # Extract 4-digit filing year from accession number (format XXXXXXXXXX-YY-NNNNNN)
+    _parts = accession_no.split("-")
+    _filed_year = ("20" + _parts[1]) if len(_parts) >= 2 and _parts[1].isdigit() else ""
 
     try:
         tenk = latest.obj()
@@ -130,7 +133,8 @@ def _download_sections_sync(ticker: str, form: str) -> list[tuple[str, str, str]
             if content and len(content) > 1000:
                 if len(content) > _FALLBACK_MAX_CHARS:
                     content = content[:_FALLBACK_MAX_CHARS]
-                return [("full_text", content, accession_no)]
+                fallback_label = f"full_text_{_filed_year}" if _filed_year else "full_text"
+                return [(fallback_label, content, accession_no)]
         except Exception as exc:
             logger.debug(f"{ticker} {form} {method}() failed: {exc}")
 
