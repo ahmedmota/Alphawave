@@ -29,6 +29,7 @@ Also hardened Next.js rewrite proxy default from `localhost` to `127.0.0.1` to a
 
 2026-05-21 perf ✓  EDGAR section extraction: AAPL 700K→94K chars (23K tokens), NVDA 700K→153K chars (38K tokens); download 6-8s; expected P95 total <40s vs prior 90-120s. Falls back to 200K-char cap if TenK.sections unavailable.
 
+2026-05-21 W3.4 ✓  run_fundamental_agent('AAPL') → confidence=9 True True (red_flags=3, source_filings=3); elapsed 19.1s < 45s. Provider: openai/gpt-4o (Anthropic credits exhausted — fallback working). source_filings[0]: '10-K FY2025 Item 7 MD&A'.
 2026-05-21 W3.3 ✓  build_research_graph('TEST') → compiled: True; test_checkpoint_resume PASSED — node_a/node_b run first, synthesize skipped; resume runs only synthesize, analyst nodes not re-run.
 
 ### W3.3 parallelism decision

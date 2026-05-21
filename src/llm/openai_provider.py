@@ -14,6 +14,13 @@ class OpenAIProvider(LLMProvider):
     def __init__(self, api_key: str) -> None:
         self._client = AsyncOpenAI(api_key=api_key)
 
+    def _resolve_model(self, model: str | None) -> str:
+        m = model or self.default_model
+        # Remap Claude model names to the OpenAI default when used as fallback
+        if m.startswith("claude-"):
+            return self.default_model
+        return m
+
     async def complete(
         self,
         prompt: str,
@@ -21,7 +28,7 @@ class OpenAIProvider(LLMProvider):
         model: str | None = None,
         max_tokens: int = 4096,
     ) -> LLMResponse:
-        m = model or self.default_model
+        m = self._resolve_model(model)
         messages = []
         if system:
             messages.append({"role": "system", "content": system})
@@ -52,7 +59,7 @@ class OpenAIProvider(LLMProvider):
         model: str | None = None,
         max_tokens: int = 4096,
     ) -> tuple[dict[str, Any], LLMResponse]:
-        m = model or self.default_model
+        m = self._resolve_model(model)
         schema_str = json.dumps(output_schema.model_json_schema(), indent=2)
         system_with_schema = (
             f"{system}\n\n" if system else ""
