@@ -17,6 +17,7 @@ blocked the entire uvicorn event loop for the ~60s API call duration. During tha
 serve ANY request including GET /. Fixed: switched to `AsyncAnthropic` with `await` in `src/api/routes/gap.py`.
 Also hardened Next.js rewrite proxy default from `localhost` to `127.0.0.1` to avoid IPv6/IPv4 ambiguity on WSL.
 
+2026-05-21 W2.5 ✓  python eval.py fundamental_agent → graceful "not found" for pre-W3 agents, output dir created; scoring.py: AAPL correct ref caught=True, wrong year/item caught=False, TSLA MD&A + Item 7 both caught=True; recall_rate([3 hits, 2 misses])=0.60.
 2026-05-21 W2.4 ✓  python tests/test_llm_fallback_schema.py → 5/5 passed; Anthropic 503 → OpenAI fallback verified for all 5 agent schemas; provider=openai, cost>0 for each.
 2026-05-21 W2.3 ✓  POST /api/v1/internal/ingest?ticker=AAPL → 200; 501 rows in ohlcv; re-ingest still 501 (no duplicates). Source=yfinance (Alpaca keys not configured).
 2026-05-21 W2.2 ✓  init_db ok; 9 tables present (8 plan + ohlcv); concurrent writes 2/2 without lock exception; idempotent (3× re-run clean). Note: GENERATED ALWAYS AS IDENTITY unsupported in DuckDB 1.5.3 — using sequences.
