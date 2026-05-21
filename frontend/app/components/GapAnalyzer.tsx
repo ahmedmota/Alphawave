@@ -106,8 +106,7 @@ export default function GapAnalyzer() {
     setError(null);
 
     try {
-      const base = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-      const res  = await fetch(`${base}/api/gap?ticker=${encodeURIComponent(t)}`, {
+      const res = await fetch(`/api/gap?ticker=${encodeURIComponent(t)}`, {
         method: "POST",
       });
 

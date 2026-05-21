@@ -1,6 +1,7 @@
 import os
 
 import anthropic
+from anthropic import AsyncAnthropic
 from fastapi import APIRouter, HTTPException, Query
 from loguru import logger
 
@@ -112,8 +113,8 @@ async def analyze_gap(
     logger.info(f"{ticker} filing: {len(filing_text):,} chars → calling Claude")
 
     try:
-        client = anthropic.Anthropic(api_key=api_key)
-        response = client.messages.create(
+        client = AsyncAnthropic(api_key=api_key)
+        response = await client.messages.create(
             model="claude-sonnet-4-6",
             max_tokens=4096,
             system=_SYSTEM_PROMPT,
