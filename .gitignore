@@ -17,7 +17,8 @@ build/
 
 # Data (local files, never committed)
 /data/
-/eval/
+# eval/ output subdirectories are gitignored; code files (ground_truth.py etc.) are tracked
+/eval/*/
 
 # ChromaDB + DuckDB
 *.db
