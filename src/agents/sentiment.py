@@ -1,8 +1,8 @@
 """
 Sentiment Analyst Agent.
 
-Fetches Reddit posts from r/wallstreetbets, r/stocks, r/investing (7 days),
-scores titles with VADER, and synthesises SentimentAnalysis via Haiku 4.5.
+Fetches Reddit posts from r/wallstreetbets+stocks+investing (7 days) via
+Reddit's public JSON API — no OAuth app credentials required.
 
 Prompt injection mitigation: LLM receives only aggregated VADER stats and
 mention counts — raw post text never reaches the LLM.
@@ -12,6 +12,7 @@ import asyncio
 import os
 from datetime import datetime, timezone
 
+import httpx
 from loguru import logger
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 
@@ -20,6 +21,8 @@ from src.models.agent_schemas import SentimentAnalysis
 
 _SUBREDDITS = "wallstreetbets+stocks+investing"
 _MAX_POSTS = 100
+_USER_AGENT = os.getenv("REDDIT_USER_AGENT", "AIQuantTerminal/1.0 (sentiment research bot)")
+
 _TOOL_NAME = "report_sentiment_analysis"
 _TOOL_DESCRIPTION = (
     "Report social media sentiment analysis for a publicly traded stock based on "
@@ -39,43 +42,43 @@ CRITICAL RULES:
 _VADER = SentimentIntensityAnalyzer()
 
 
-def _fetch_reddit_sync(ticker: str, client_id: str, client_secret: str) -> list[dict]:
-    import praw
-
-    reddit = praw.Reddit(
-        client_id=client_id,
-        client_secret=client_secret,
-        user_agent=f"AIQuantTerminal/1.0 (analysis bot)",
-        check_for_async=False,
-    )
-    subreddit = reddit.subreddit(_SUBREDDITS)
-    posts = []
+async def _fetch_reddit_json(ticker: str) -> list[dict]:
+    """
+    Fetch posts via Reddit's public /search.json endpoint.
+    No OAuth required — works like a browser GET request.
+    """
+    url = f"https://www.reddit.com/r/{_SUBREDDITS}/search.json"
+    params = {
+        "q": ticker,
+        "restrict_sr": "on",
+        "sort": "relevance",
+        "t": "week",
+        "limit": _MAX_POSTS,
+    }
+    headers = {"User-Agent": _USER_AGENT}
     try:
-        for submission in subreddit.search(
-            ticker,
-            time_filter="week",
-            limit=_MAX_POSTS,
-            sort="relevance",
-        ):
-            created = datetime.fromtimestamp(submission.created_utc, tz=timezone.utc)
-            posts.append({
-                "title": submission.title,
-                "score": int(submission.score),
-                "created_utc": submission.created_utc,
-                "age_days": (datetime.now(tz=timezone.utc) - created).total_seconds() / 86400,
-            })
+        async with httpx.AsyncClient(timeout=15.0, headers=headers) as client:
+            resp = await client.get(url, params=params)
+            resp.raise_for_status()
+            data = resp.json()
+            children = data.get("data", {}).get("children", [])
+            now = datetime.now(tz=timezone.utc).timestamp()
+            posts = []
+            for child in children:
+                post = child.get("data", {})
+                title = post.get("title", "")
+                created = float(post.get("created_utc", now))
+                age_days = (now - created) / 86400
+                if title:
+                    posts.append({
+                        "title": title,
+                        "score": int(post.get("score", 0)),
+                        "age_days": age_days,
+                    })
+            return posts
     except Exception as exc:
-        logger.warning(f"Reddit fetch failed for {ticker}: {exc}")
-    return posts
-
-
-async def _fetch_reddit(ticker: str) -> list[dict]:
-    client_id = os.getenv("REDDIT_CLIENT_ID", "").strip()
-    client_secret = os.getenv("REDDIT_CLIENT_SECRET", "").strip()
-    if not client_id or not client_secret:
-        logger.info(f"Sentiment Agent: Reddit credentials not set — returning empty for {ticker}")
+        logger.warning(f"Reddit JSON fetch failed for {ticker}: {exc}")
         return []
-    return await asyncio.to_thread(_fetch_reddit_sync, ticker, client_id, client_secret)
 
 
 def _analyse_posts(posts: list[dict]) -> dict:
@@ -86,8 +89,8 @@ def _analyse_posts(posts: list[dict]) -> dict:
             "positive": 0,
             "negative": 0,
             "neutral": 0,
-            "recent_count": 0,  # last 3 days
-            "older_count": 0,   # days 4-7
+            "recent_count": 0,
+            "older_count": 0,
         }
 
     scores = [_VADER.polarity_scores(p["title"]) for p in posts]
@@ -128,7 +131,7 @@ async def run_sentiment_agent(ticker: str) -> SentimentAnalysis:
     ticker = ticker.upper()
     logger.info(f"Sentiment Agent: starting for {ticker}")
 
-    posts = await _fetch_reddit(ticker)
+    posts = await _fetch_reddit_json(ticker)
     stats = _analyse_posts(posts)
 
     if stats["count"] == 0:
@@ -139,7 +142,7 @@ async def run_sentiment_agent(ticker: str) -> SentimentAnalysis:
             reddit_sentiment=0.0,
             social_momentum="stable",
             confidence=2,
-            summary=f"Insufficient Reddit data for {ticker}. No posts retrieved in the past 7 days.",
+            summary=f"No Reddit posts found for {ticker} in the past 7 days.",
         )
 
     momentum = _momentum(stats)
@@ -185,6 +188,7 @@ Produce SentimentAnalysis with:
     result = SentimentAnalysis.model_validate(raw_dict)
     logger.info(
         f"Sentiment Agent {ticker}: mentions={result.reddit_mentions_7d}, "
-        f"sentiment={result.reddit_sentiment:.3f}, momentum={result.social_momentum}"
+        f"sentiment={result.reddit_sentiment:.3f}, momentum={result.social_momentum}, "
+        f"confidence={result.confidence}"
     )
     return result
