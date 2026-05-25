@@ -143,6 +143,40 @@ def build_research_graph(ticker: str, checkpointer: BaseCheckpointSaver | None =
     return g.compile(checkpointer=checkpointer)
 
 
+_AGENT_KEY_MAP = {
+    "fundamental": "fundamental_output",
+    "technical": "technical_output",
+    "news": "news_output",
+    "sentiment": "sentiment_output",
+    "pattern": "pattern_output",
+    "synthesis": "synthesis_output",
+}
+
+
+async def run_research_pipeline(
+    ticker: str,
+    agents: list[str] | None = None,
+    thread_id: str | None = None,
+) -> dict:
+    """
+    Convenience wrapper used by acceptance checks and the API layer.
+    Returns a flat dict with short key names (fundamental, technical, …)
+    instead of the *_output suffixed ResearchState keys.
+    `agents` filters which outputs to return; None means all.
+    """
+    import uuid
+    tid = thread_id or f"{ticker.upper()}-{uuid.uuid4().hex[:8]}"
+    state = await run_research(ticker, tid)
+    result: dict = {}
+    keys = agents if agents else list(_AGENT_KEY_MAP.keys())
+    for short in keys:
+        long = _AGENT_KEY_MAP.get(short, short)
+        result[short] = state.get(long)
+    result["errors"] = state.get("errors", [])
+    result["status"] = state.get("status", "unknown")
+    return result
+
+
 async def run_research(ticker: str, thread_id: str) -> ResearchState:
     """
     Run the full research pipeline for a ticker with persistent checkpointing.
