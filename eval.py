@@ -23,6 +23,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+from dotenv import load_dotenv
+load_dotenv(".env")
+
 TEST_TICKERS = ["AAPL", "NVDA", "MSFT", "TSLA", "JPM", "XOM", "KO", "UNH", "BA", "DIS"]
 
 
@@ -37,16 +40,30 @@ def _git_sha() -> str:
 
 def _load_agent(agent_name: str):
     """
-    Import agent function from src/agents/<agent_name>.py.
-    The module must expose a coroutine named `run(ticker: str)`.
-    Returns None if the module doesn't exist yet (graceful — agents are built in W3+).
+    Import agent function from src/agents/.
+    Tries the following resolution order:
+      1. src.agents.<agent_name>  with attribute 'run'
+      2. src.agents.<agent_name>  with attribute 'run_<agent_name>'
+      3. src.agents.<base>        with attribute 'run' (base = agent_name minus '_agent' suffix)
+      4. src.agents.<base>        with attribute 'run_<base>_agent'
+    Returns None if nothing resolves (graceful for pre-built agents).
     """
-    module_path = f"src.agents.{agent_name}"
-    try:
-        mod = importlib.import_module(module_path)
-        return mod.run
-    except ModuleNotFoundError:
-        return None
+    base = agent_name[: -len("_agent")] if agent_name.endswith("_agent") else agent_name
+    candidates = [
+        (f"src.agents.{agent_name}", "run"),
+        (f"src.agents.{agent_name}", f"run_{agent_name}"),
+        (f"src.agents.{base}", "run"),
+        (f"src.agents.{base}", f"run_{base}_agent"),
+    ]
+    for module_path, fn_name in candidates:
+        try:
+            mod = importlib.import_module(module_path)
+            fn = getattr(mod, fn_name, None)
+            if fn is not None:
+                return fn
+        except ModuleNotFoundError:
+            continue
+    return None
 
 
 async def _run_one(agent_fn, ticker: str, out_dir: Path) -> dict:

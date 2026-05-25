@@ -1,0 +1,41 @@
+{
+  "date": "2026-05-21",
+  "window": "7d",
+  "metrics": {
+    "commits": 18,
+    "contributors": 1,
+    "prs_merged": 0,
+    "insertions": 13543,
+    "deletions": 20,
+    "net_loc": 13523,
+    "test_loc": 225,
+    "test_ratio": 0.017,
+    "active_days": 2,
+    "sessions": 8,
+    "deep_sessions": 1,
+    "avg_session_minutes": 14.7,
+    "loc_per_session_hour": 6931,
+    "feat_pct": 0.50,
+    "fix_pct": 0.11,
+    "peak_hour": 17,
+    "ai_assisted_commits": 18
+  },
+  "authors": {
+    "ahmedhamid-diggit": {
+      "commits": 18,
+      "insertions": 13543,
+      "deletions": 20,
+      "test_ratio": 0.017,
+      "top_area": "src/"
+    }
+  },
+  "version_range": ["initial", "cd59b72"],
+  "streak_days": 2,
+  "tweetable": "Week of May 14: 18 commits, 13.5k LOC, 2 active days, 8 sessions, peak: 17:00 PKT | Streak: 2d",
+  "test_health": {
+    "total_test_files": 342,
+    "tests_added_this_period": 0,
+    "regression_test_commits": 0,
+    "test_files_changed": 0
+  }
+}

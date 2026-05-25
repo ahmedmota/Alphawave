@@ -31,28 +31,33 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(
-    title="AI Quant Research Terminal",
-    version="1.0.0",
-    description="SEC filing gap detection and research analysis",
-    lifespan=lifespan,
-)
+def create_app() -> FastAPI:
+    application = FastAPI(
+        title="AI Quant Research Terminal",
+        version="1.0.0",
+        description="SEC filing gap detection and research analysis",
+        lifespan=lifespan,
+    )
 
-_raw = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:3001,http://localhost:3002")
-_origins = [o.strip() for o in _raw.split(",") if o.strip()]
+    raw = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:3001,http://localhost:3002")
+    origins = [o.strip() for o in raw.split(",") if o.strip()]
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
-app.include_router(gap_router)
-app.include_router(ingest_router)
+    application.include_router(gap_router)
+    application.include_router(ingest_router)
+
+    @application.get("/api/v1/health")
+    async def health():
+        return {"status": "healthy", "version": "1.0.0"}
+
+    return application
 
 
-@app.get("/api/v1/health")
-async def health():
-    return {"status": "healthy", "version": "1.0.0"}
+app = create_app()
