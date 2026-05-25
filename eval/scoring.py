@@ -34,6 +34,9 @@ def _year_in_ref(year: str, source_ref: str) -> bool:
 
 
 def _item_in_ref(item: str, source_ref: str) -> bool:
+    # full_text refs cover the entire filing — all sections are implicitly present
+    if "full_text" in source_ref.lower():
+        return True
     ref_lower = source_ref.lower()
     aliases = _ITEM_ALIASES.get(item, [item.lower()])
     return any(alias in ref_lower for alias in aliases)

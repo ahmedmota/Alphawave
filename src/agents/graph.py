@@ -16,6 +16,7 @@ Per-ticker SQLite checkpointer at ./data/checkpoints/{ticker}.db.
 Crash-resume: re-invoking with the same thread_id replays only incomplete nodes.
 """
 
+import time
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -36,78 +37,91 @@ class ResearchState(TypedDict):
     synthesis_output: dict[str, Any] | None
     errors: list[str]
     status: str
+    # Per-node elapsed seconds — populated by each node (W6.2)
+    fundamental_timing: float | None
+    technical_timing: float | None
+    news_timing: float | None
+    sentiment_timing: float | None
+    pattern_timing: float | None
+    synthesis_timing: float | None
 
 
 async def _fundamental_node(state: ResearchState) -> dict:
+    t0 = time.monotonic()
     try:
         from src.agents.fundamental import run_fundamental_agent
         result = await run_fundamental_agent(state["ticker"])
-        return {"fundamental_output": result.model_dump()}
+        return {"fundamental_output": result.model_dump(), "fundamental_timing": time.monotonic() - t0}
     except ImportError:
-        return {"fundamental_output": {"status": "not_implemented"}}
+        return {"fundamental_output": {"status": "not_implemented"}, "fundamental_timing": time.monotonic() - t0}
     except Exception as exc:
         return {"errors": state.get("errors", []) + [f"fundamental: {exc}"],
-                "fundamental_output": None}
+                "fundamental_output": None, "fundamental_timing": time.monotonic() - t0}
 
 
 async def _technical_node(state: ResearchState) -> dict:
+    t0 = time.monotonic()
     try:
         from src.agents.technical import run_technical_agent
         result = await run_technical_agent(state["ticker"])
-        return {"technical_output": result.model_dump()}
+        return {"technical_output": result.model_dump(), "technical_timing": time.monotonic() - t0}
     except ImportError:
-        return {"technical_output": {"status": "not_implemented"}}
+        return {"technical_output": {"status": "not_implemented"}, "technical_timing": time.monotonic() - t0}
     except Exception as exc:
         return {"errors": state.get("errors", []) + [f"technical: {exc}"],
-                "technical_output": None}
+                "technical_output": None, "technical_timing": time.monotonic() - t0}
 
 
 async def _news_node(state: ResearchState) -> dict:
+    t0 = time.monotonic()
     try:
         from src.agents.news import run_news_agent
         result = await run_news_agent(state["ticker"])
-        return {"news_output": result.model_dump()}
+        return {"news_output": result.model_dump(), "news_timing": time.monotonic() - t0}
     except ImportError:
-        return {"news_output": {"status": "not_implemented"}}
+        return {"news_output": {"status": "not_implemented"}, "news_timing": time.monotonic() - t0}
     except Exception as exc:
         return {"errors": state.get("errors", []) + [f"news: {exc}"],
-                "news_output": None}
+                "news_output": None, "news_timing": time.monotonic() - t0}
 
 
 async def _sentiment_node(state: ResearchState) -> dict:
+    t0 = time.monotonic()
     try:
         from src.agents.sentiment import run_sentiment_agent
         result = await run_sentiment_agent(state["ticker"])
-        return {"sentiment_output": result.model_dump()}
+        return {"sentiment_output": result.model_dump(), "sentiment_timing": time.monotonic() - t0}
     except ImportError:
-        return {"sentiment_output": {"status": "not_implemented"}}
+        return {"sentiment_output": {"status": "not_implemented"}, "sentiment_timing": time.monotonic() - t0}
     except Exception as exc:
         return {"errors": state.get("errors", []) + [f"sentiment: {exc}"],
-                "sentiment_output": None}
+                "sentiment_output": None, "sentiment_timing": time.monotonic() - t0}
 
 
 async def _pattern_node(state: ResearchState) -> dict:
+    t0 = time.monotonic()
     try:
         from src.agents.pattern import run_pattern_agent
         result = await run_pattern_agent(state["ticker"])
-        return {"pattern_output": result.model_dump()}
+        return {"pattern_output": result.model_dump(), "pattern_timing": time.monotonic() - t0}
     except ImportError:
-        return {"pattern_output": {"status": "not_implemented"}}
+        return {"pattern_output": {"status": "not_implemented"}, "pattern_timing": time.monotonic() - t0}
     except Exception as exc:
         return {"errors": state.get("errors", []) + [f"pattern: {exc}"],
-                "pattern_output": None}
+                "pattern_output": None, "pattern_timing": time.monotonic() - t0}
 
 
 async def _synthesize_node(state: ResearchState) -> dict:
+    t0 = time.monotonic()
     try:
         from src.agents.synthesis import run_synthesis_agent
         result = await run_synthesis_agent(state)
-        return {"synthesis_output": result.model_dump(), "status": "complete"}
+        return {"synthesis_output": result.model_dump(), "status": "complete", "synthesis_timing": time.monotonic() - t0}
     except ImportError:
-        return {"synthesis_output": {"status": "not_implemented"}, "status": "complete"}
+        return {"synthesis_output": {"status": "not_implemented"}, "status": "complete", "synthesis_timing": time.monotonic() - t0}
     except Exception as exc:
         return {"errors": state.get("errors", []) + [f"synthesis: {exc}"],
-                "status": "error"}
+                "status": "error", "synthesis_timing": time.monotonic() - t0}
 
 
 def build_research_graph(ticker: str, checkpointer: BaseCheckpointSaver | None = None):
@@ -199,6 +213,12 @@ async def run_research(ticker: str, thread_id: str) -> ResearchState:
             "synthesis_output": None,
             "errors": [],
             "status": "running",
+            "fundamental_timing": None,
+            "technical_timing": None,
+            "news_timing": None,
+            "sentiment_timing": None,
+            "pattern_timing": None,
+            "synthesis_timing": None,
         }
 
         result = await graph.ainvoke(initial_state, config=config)

@@ -33,6 +33,7 @@ class ResearchReportResponse(BaseModel):
     pattern_detected: Optional[str] = None
     pattern_implication: Optional[str] = None
     pattern_confidence: Optional[float] = None
+    agent_errors: list[str] = []
 
 
 @router.post("/api/v1/research", response_model=ResearchReportResponse)
@@ -70,4 +71,5 @@ async def run_research_endpoint(req: ResearchRequest) -> ResearchReportResponse:
         pattern_detected=pattern.get("detected_pattern"),
         pattern_implication=pattern.get("pattern_implication"),
         pattern_confidence=pattern.get("pattern_confidence"),
+        agent_errors=state.get("errors", []),
     )

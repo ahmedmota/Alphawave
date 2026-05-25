@@ -3,11 +3,13 @@ eval.py — Agent evaluation harness (W2.5)
 
 Usage:
   python eval.py <agent_name> [--tickers AAPL,NVDA,...] [--hit-rate]
+  python eval.py --timing-only [--tickers AAPL,MSFT,...]
 
 Examples:
   python eval.py fundamental_agent
   python eval.py pattern_agent --hit-rate
   python eval.py fundamental_agent --tickers AAPL,NVDA,MSFT
+  python eval.py --timing-only --tickers AAPL,MSFT,NVDA,TSLA,JPM
 
 Outputs to: eval/<agent_name>/<git_sha>/<ticker>.json
 """
@@ -18,6 +20,7 @@ import importlib
 import json
 import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -137,9 +140,98 @@ def _hit_rate_report(results: list[dict]) -> None:
     print(f"\nPattern hit rate: {hits}/{total} = {rate:.0%}  [threshold ≥{threshold:.0%}]  {status}")
 
 
+_TIMING_AGENTS = ["fundamental", "technical", "news", "sentiment", "pattern", "synthesis"]
+
+
+async def _run_timing(tickers: list[str]) -> None:
+    """
+    W6.2 — Run the full 5-agent pipeline per ticker and report per-agent and
+    end-to-end latency.  Appends a summary to docs/decisions.md.
+    """
+    import uuid
+    from src.agents.graph import run_research
+
+    per_agent: dict[str, list[float]] = {a: [] for a in _TIMING_AGENTS}
+    end_to_end: list[float] = []
+
+    print(f"Timing full pipeline on {len(tickers)} tickers\n")
+    for ticker in tickers:
+        t0 = time.monotonic()
+        tid = f"{ticker}-timing-{uuid.uuid4().hex[:6]}"
+        try:
+            state = await run_research(ticker, tid)
+            elapsed = time.monotonic() - t0
+            end_to_end.append(elapsed)
+            errors = state.get("errors", [])
+            for agent in _TIMING_AGENTS:
+                t = state.get(f"{agent}_timing")
+                if t is not None:
+                    per_agent[agent].append(t)
+            status = "✓" if not errors else f"✓ (errors: {len(errors)})"
+            print(f"  {status} {ticker}  end-to-end={elapsed:.1f}s  "
+                  + "  ".join(
+                      f"{a}={state.get(f'{a}_timing', 0):.1f}s"
+                      for a in _TIMING_AGENTS
+                      if state.get(f"{a}_timing") is not None
+                  ))
+        except Exception as exc:
+            elapsed = time.monotonic() - t0
+            print(f"  ✗ {ticker} ({elapsed:.1f}s) — {exc}")
+
+    if not end_to_end:
+        print("\nNo successful runs — nothing to report.")
+        return
+
+    def _p95(vals: list[float]) -> float:
+        s = sorted(vals)
+        return s[int(len(s) * 0.95)] if len(s) >= 20 else s[-1]
+
+    def _avg(vals: list[float]) -> float:
+        return sum(vals) / len(vals) if vals else 0.0
+
+    print(f"\n{'='*60}")
+    print(f"Latency report — {len(end_to_end)} successful runs")
+    print(f"{'Agent':<16} {'avg':>8} {'p95':>8}  {'n':>4}")
+    print("-" * 42)
+    for agent in _TIMING_AGENTS:
+        vals = per_agent[agent]
+        if vals:
+            print(f"  {agent:<14} {_avg(vals):>6.1f}s  {_p95(vals):>6.1f}s  {len(vals):>4}")
+    print("-" * 42)
+    p95_e2e = _p95(end_to_end)
+    avg_e2e = _avg(end_to_end)
+    print(f"  {'end-to-end':<14} {avg_e2e:>6.1f}s  {p95_e2e:>6.1f}s  {len(end_to_end):>4}")
+    print(f"{'='*60}")
+
+    fund_p95 = _p95(per_agent["fundamental"]) if per_agent["fundamental"] else 0.0
+    e2e_ok = p95_e2e <= 90
+    fund_ok = fund_p95 <= 45
+    print(f"\nPhase 1 exit criteria:")
+    print(f"  end-to-end P95 ≤ 90s: {p95_e2e:.1f}s  {'✓ PASS' if e2e_ok else '✗ FAIL'}")
+    print(f"  Fundamental P95 ≤ 45s: {fund_p95:.1f}s  {'✓ PASS' if fund_ok else '✗ FAIL'}")
+
+    # Append to decisions.md
+    from datetime import date
+    summary_line = (
+        f"\n{date.today()} W6.2 timing  {'✓' if e2e_ok and fund_ok else '✗'}  "
+        f"end-to-end P95={p95_e2e:.1f}s ({'≤' if e2e_ok else '>'} 90s limit)  "
+        f"fundamental P95={fund_p95:.1f}s ({'≤' if fund_ok else '>'} 45s limit)  "
+        f"tickers={','.join(tickers)}\n"
+    )
+    decisions_path = Path("docs/decisions.md")
+    if decisions_path.exists():
+        with decisions_path.open("a") as f:
+            f.write(summary_line)
+        print(f"\nAppended to {decisions_path}")
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser(description="Agent evaluation harness")
-    parser.add_argument("agent_name", help="Agent module name under src/agents/")
+    parser.add_argument(
+        "agent_name",
+        nargs="?",
+        help="Agent module name under src/agents/ (omit with --timing-only)",
+    )
     parser.add_argument(
         "--tickers",
         default=",".join(TEST_TICKERS),
@@ -150,9 +242,22 @@ async def main() -> None:
         action="store_true",
         help="Print Pattern Agent hit-rate report after run",
     )
+    parser.add_argument(
+        "--timing-only",
+        action="store_true",
+        help="W6.2: run full pipeline timing, no quality eval",
+    )
     args = parser.parse_args()
 
     tickers = [t.strip().upper() for t in args.tickers.split(",") if t.strip()]
+
+    if args.timing_only:
+        await _run_timing(tickers)
+        return
+
+    if not args.agent_name:
+        parser.error("agent_name is required unless --timing-only is used")
+
     sha = _git_sha()
     out_dir = Path("eval") / args.agent_name / sha
     out_dir.mkdir(parents=True, exist_ok=True)

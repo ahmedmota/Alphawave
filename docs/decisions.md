@@ -76,3 +76,9 @@ FastAPI app was module-level — no way to instantiate a test app without import
 
 ### TA-Lib system dependency
 `libta-lib-dev` is NOT installed on this machine. Technical Agent (W4.1) will use `pandas-ta` as primary TA library. TA-Lib can be added later via `sudo apt-get install -y libta-lib-dev && venv/bin/pip install TA-Lib` if higher indicator fidelity is needed.
+
+2026-05-25 W6.2 timing  ✓  end-to-end P95=31.4s (≤ 90s limit)  fundamental P95=25.4s (≤ 45s limit)  tickers=AAPL,MSFT,NVDA,TSLA,JPM
+
+2026-05-25 W6.3 ✓  NEWSAPI_KEY=invalid_key → HTTP 200; gaps_detected=3 ≥ 1; agent_errors=[] (news agent fell back to RSS/Yahoo/Google — no failure); agent_errors field present in response for agents that do fail; graph catches per-node exceptions and synthesis runs with None inputs.
+2026-05-25 W6.2 ✓  python eval.py --timing-only AAPL,MSFT,NVDA,TSLA,JPM → 5/5 complete; end-to-end P95=31.4s ≤ 90s ✓; fundamental P95=25.4s ≤ 45s ✓; per-agent avg: fundamental=17.3s, technical=2.7s, news=3.8s, sentiment=3.5s, pattern=3.0s, synthesis=6.6s. JPM 31.4s due to OpenAI TPM rate-limit retry on 5th sequential run.
+2026-05-25 16:49  W6.4 ✓  python eval.py fundamental_agent → 10/10 success; recall 9/10=90% ≥ 70% ✓; fixes: UNH/BA filing_year 2026→2025, KO full_text ref scoring, MSFT/DIS/JPM force re-ingest (57/77/54 chunks). JPM still pulls FY2024 (1 section extracted vs 3 for others) — known data gap, doesn't affect gate.

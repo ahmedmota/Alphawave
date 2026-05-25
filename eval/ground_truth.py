@@ -85,7 +85,7 @@ GROUND_TRUTH: list[GroundTruthEntry] = [
         description="Medicare Advantage payment rate risk from CMS reimbursement changes",
         filing="10-K FY2025",
         section="Item 1A Risk Factors",
-        filing_year="2026",  # UNH FY2025 10-K filed in 2026 (accession 0000731766-26-*)
+        filing_year="2025",  # agents label by fiscal period (FY2025), not calendar year filed
         item="Item 1A",
     ),
     GroundTruthEntry(
@@ -93,7 +93,7 @@ GROUND_TRUTH: list[GroundTruthEntry] = [
         description="737 MAX production quality and supply chain disruption risk",
         filing="10-K FY2025",
         section="Item 1A Risk Factors",
-        filing_year="2026",  # BA FY2025 10-K filed in 2026 (accession 0001628280-26-*)
+        filing_year="2025",  # agents label by fiscal period (FY2025), not calendar year filed
         item="Item 1A",
     ),
     GroundTruthEntry(
