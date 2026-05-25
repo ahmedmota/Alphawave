@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from src.api.routes.gap import router as gap_router
 from src.api.routes.ingest import router as ingest_router
+from src.api.routes.reports import router as reports_router
 from src.api.routes.research import router as research_router
 from src.db.schema import init_db
 
@@ -54,6 +55,7 @@ def create_app() -> FastAPI:
     application.include_router(gap_router)
     application.include_router(ingest_router)
     application.include_router(research_router)
+    application.include_router(reports_router)
 
     @application.get("/api/v1/health")
     async def health():
