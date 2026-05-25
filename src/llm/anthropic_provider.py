@@ -1,3 +1,5 @@
+import base64
+from pathlib import Path
 from typing import Any
 
 import anthropic
@@ -80,6 +82,41 @@ class AnthropicProvider(LLMProvider):
 
         return tool_result, LLMResponse(
             content="",
+            provider=self.name,
+            model=m,
+            input_tokens=response.usage.input_tokens,
+            output_tokens=response.usage.output_tokens,
+        )
+
+
+    async def complete_with_image(
+        self,
+        prompt: str,
+        image_path: str,
+        system: str = "",
+        model: str | None = None,
+        max_tokens: int = 4096,
+    ) -> LLMResponse:
+        m = model or self.default_model
+        image_data = base64.b64encode(Path(image_path).read_bytes()).decode()
+        suffix = Path(image_path).suffix.lower().lstrip(".")
+        media_type = f"image/{suffix}" if suffix in ("png", "jpeg", "jpg", "webp", "gif") else "image/png"
+
+        response = await self._client.messages.create(
+            model=m,
+            max_tokens=max_tokens,
+            system=system,
+            messages=[{
+                "role": "user",
+                "content": [
+                    {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": image_data}},
+                    {"type": "text", "text": prompt},
+                ],
+            }],
+        )
+        content = response.content[0].text if response.content else ""
+        return LLMResponse(
+            content=content,
             provider=self.name,
             model=m,
             input_tokens=response.usage.input_tokens,

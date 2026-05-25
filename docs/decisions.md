@@ -53,7 +53,12 @@ Chose LangGraph native parallel fan-out (multiple add_edge from __start__ to eac
 ### eval.py agent resolution fix
 _load_agent() now tries 4 candidates: src.agents.<name> with run, src.agents.<name> with run_<name>, src.agents.<base> with run, src.agents.<base> with run_<base>_agent. Needed because agent files are named technical.py but eval CLI takes technical_agent. Also added load_dotenv(".env") so API keys are loaded when running from project root.
 
+2026-05-25 W5.3 ✓  run_research_pipeline('AAPL') → 15.7s < 75s, all:True (fundamental+technical+news+sentiment+pattern). pattern=None/unclear (valid — confidence<0.5). No errors.
+2026-05-25 W5.2 ✓  run_pattern_agent('AAPL') → True True True; elapsed=4.5s < 25s; pattern=ascending triangle, confidence=0.70, implication=bullish. Anthropic 400 (no credits) → gpt-4o fallback working.
 2026-05-25 W5.1 ✓  render_chart('AAPL',90) → True True True (exists, >10KB, .png); 99KB PNG; cache hit on 2nd call returns same path without re-render. kaleido Chrome auto-installed via kaleido.get_chrome().
+
+### W5.2 vision fallback — OpenAI gpt-4o
+Pattern Agent targets Claude Sonnet 4.6 vision. With no Anthropic credits, AnthropicProvider raises BadRequestError (credit balance) which is in _FALLBACK_ON, so LLMRouter falls through to OpenAI gpt-4o vision automatically. No code change needed when credits are restored — Anthropic will be tried first again.
 
 ### W5.1 kaleido Chrome dependency
 kaleido v1+ requires Chrome for PNG export. `plotly_get_chrome` is interactive (prompts y/n, fails in non-TTY). Use `python -c "import asyncio, kaleido; asyncio.run(kaleido.get_chrome())"` — non-interactive, works in scripts. One-time install per machine; subsequent renders use cached Chrome binary.

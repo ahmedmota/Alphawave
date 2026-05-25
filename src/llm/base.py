@@ -55,3 +55,13 @@ class LLMProvider(ABC):
         model: str | None = None,
         max_tokens: int = 4096,
     ) -> tuple[dict[str, Any], LLMResponse]: ...
+
+    @abstractmethod
+    async def complete_with_image(
+        self,
+        prompt: str,
+        image_path: str,
+        system: str = "",
+        model: str | None = None,
+        max_tokens: int = 4096,
+    ) -> LLMResponse: ...

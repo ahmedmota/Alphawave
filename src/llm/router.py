@@ -76,6 +76,28 @@ class LLMRouter:
                 last_exc = exc
         raise RuntimeError(f"All LLM providers failed. Last error: {last_exc}")
 
+    async def complete_with_image(
+        self,
+        prompt: str,
+        image_path: str,
+        system: str = "",
+        model: str | None = None,
+        max_tokens: int = 4096,
+    ) -> LLMResponse:
+        last_exc: Exception | None = None
+        for provider in self._providers:
+            try:
+                result = await provider.complete_with_image(prompt, image_path, system, model, max_tokens)
+                logger.debug(
+                    f"{provider.name} vision: {result.input_tokens}in "
+                    f"{result.output_tokens}out ${result.total_cost_usd:.6f}"
+                )
+                return result
+            except _FALLBACK_ON as exc:
+                logger.warning(f"{provider.name} vision failed ({type(exc).__name__}: {exc}) — trying next provider")
+                last_exc = exc
+        raise RuntimeError(f"All LLM providers failed (vision). Last error: {last_exc}")
+
 
 def build_router() -> LLMRouter:
     """Build router from environment. Order: Anthropic → OpenAI."""
