@@ -60,7 +60,7 @@ def _format_analyst_inputs(state: dict[str, Any]) -> str:
 
     def _fmt(label: str, key: str) -> None:
         data = state.get(key)
-        if data and not isinstance(data, dict) or (isinstance(data, dict) and data.get("status") != "not_implemented"):
+        if data and (not isinstance(data, dict) or data.get("status") != "not_implemented"):
             parts.append(f"## {label}\n{json.dumps(data, indent=2, default=str)}")
         else:
             parts.append(f"## {label}\n(unavailable)")
