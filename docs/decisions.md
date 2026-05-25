@@ -46,6 +46,16 @@ Chose LangGraph native parallel fan-out (multiple add_edge from __start__ to eac
 2026-05-21 W3.2 ✓  ingest_ticker('AAPL') → 4 sections, 46 chunks stored in aapl_sec; query_collection('aapl_sec','revenue growth...',3) → 3 results, snippet contains financial content.
 2026-05-21 W3.1 ✓  get_or_create_collection('aapl_sec').count() → 0; download_filing('AAPL','10-K') → True True (94,740 chars, contains 'Risk Factors'); no state leak on re-run.
 
+2026-05-25 eval ✓  technical_agent: 10/10 pass, avg 2357ms | news_agent: 10/10 pass, avg 6177ms | sentiment_agent: 10/10 pass, avg 3482ms (MSFT 15s Reddit rate-limit, correct placeholder fallback)
+2026-05-25 test ✓  tests/test_agent_pure_functions.py: 38/38 pass in 1.97s — _find_col(5), _local_extrema(5), _normalise(5), _deduplicate(5), _score(6), _analyse_posts(5), _momentum(7). Zero API calls.
+2026-05-25 refactor ✓  src/api/main.py → create_app() factory; app = create_app() at module level; uvicorn/reload unchanged; routes verified: /api/gap, /api/v1/internal/ingest, /api/v1/health.
+
+### eval.py agent resolution fix
+_load_agent() now tries 4 candidates: src.agents.<name> with run, src.agents.<name> with run_<name>, src.agents.<base> with run, src.agents.<base> with run_<base>_agent. Needed because agent files are named technical.py but eval CLI takes technical_agent. Also added load_dotenv(".env") so API keys are loaded when running from project root.
+
+### create_app() factory rationale
+FastAPI app was module-level — no way to instantiate a test app without importing side effects. Factory pattern allows tests/test_app.py to call create_app() with overridden deps. Existing uvicorn command (uvicorn src.api.main:app) unchanged.
+
 ## Notes
 
 ### TA-Lib system dependency
