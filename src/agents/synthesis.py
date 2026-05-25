@@ -134,9 +134,14 @@ async def run_synthesis_agent(state: dict[str, Any]) -> GapAnalysisOutput:
 
 async def _synthesise_from_state(state: dict[str, Any], ticker: str) -> GapAnalysisOutput:
     import asyncio
+    from src.agents.reflection import build_reflection_context
 
     router = build_router()
     prompt = _format_analyst_inputs(state)
+
+    reflection = await build_reflection_context(ticker)
+    if reflection:
+        prompt += f"\n\n{reflection}"
 
     data, llm_resp = await router.complete_structured(
         prompt=prompt,
