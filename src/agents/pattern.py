@@ -51,9 +51,20 @@ async def run_pattern_agent(ticker: str) -> PatternAnalysis:
 
     import json, re
     raw = resp.content.strip()
-    # Strip markdown code fences if present
-    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.MULTILINE).strip()
-    data = json.loads(raw)
+
+    # Vision LLMs frequently prepend prose before the JSON block. Extract
+    # the first {...} span directly rather than relying on fence stripping.
+    json_match = re.search(r"\{[\s\S]*\}", raw)
+    if json_match:
+        raw = json_match.group(0)
+    else:
+        # Fall back to fence stripping for well-formatted responses
+        raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.MULTILINE).strip()
+
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        data = {}
 
     return PatternAnalysis(
         ticker=ticker.upper(),

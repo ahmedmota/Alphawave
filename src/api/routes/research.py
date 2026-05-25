@@ -9,9 +9,11 @@ fields plus reflection context and pattern summary.
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from src.api.deps import validate_ticker
+from src.api.rate_limit import limiter
 from src.models.gap_analysis import DirectionalView, RedFlag, ResearchGap
 
 router = APIRouter()
@@ -37,10 +39,9 @@ class ResearchReportResponse(BaseModel):
 
 
 @router.post("/api/v1/research", response_model=ResearchReportResponse)
-async def run_research_endpoint(req: ResearchRequest) -> ResearchReportResponse:
-    ticker = req.ticker.strip().upper()
-    if not ticker or len(ticker) > 6:
-        raise HTTPException(status_code=422, detail="Invalid ticker")
+@limiter.limit("10/minute")
+async def run_research_endpoint(request: Request, req: ResearchRequest) -> ResearchReportResponse:
+    ticker = validate_ticker(req.ticker)
 
     from src.agents.graph import run_research
     from src.agents.reflection import build_reflection_context
@@ -50,7 +51,7 @@ async def run_research_endpoint(req: ResearchRequest) -> ResearchReportResponse:
     try:
         state = await run_research(ticker, tid)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail="Research pipeline failed — see server logs")
 
     synthesis = state.get("synthesis_output") or {}
     if not synthesis or synthesis.get("status") == "not_implemented":

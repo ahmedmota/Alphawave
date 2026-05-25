@@ -2,9 +2,11 @@ import os
 
 import anthropic
 from anthropic import AsyncAnthropic
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from loguru import logger
 
+from src.api.deps import validate_ticker
+from src.api.rate_limit import limiter
 from src.data.edgar import download_filing
 from src.models.gap_analysis import GapAnalysisOutput
 
@@ -92,14 +94,16 @@ _GAP_TOOL: dict = {
 
 
 @router.post("/api/gap", response_model=GapAnalysisOutput)
+@limiter.limit("10/minute")
 async def analyze_gap(
+    request: Request,
     ticker: str = Query(..., description="Stock ticker symbol, e.g. AAPL"),
 ) -> GapAnalysisOutput:
     api_key = os.getenv("ANTHROPIC_API_KEY")
     if not api_key:
-        raise HTTPException(status_code=503, detail="ANTHROPIC_API_KEY not configured")
+        raise HTTPException(status_code=503, detail="LLM service unavailable")
 
-    ticker = ticker.upper().strip()
+    ticker = validate_ticker(ticker)
     logger.info(f"Gap analysis requested: {ticker}")
 
     try:
@@ -108,7 +112,7 @@ async def analyze_gap(
         raise HTTPException(status_code=404, detail=str(exc))
     except Exception as exc:
         logger.error(f"EDGAR download failed for {ticker}: {exc}")
-        raise HTTPException(status_code=502, detail=f"EDGAR download failed: {exc}")
+        raise HTTPException(status_code=502, detail="Filing download failed — see server logs")
 
     logger.info(f"{ticker} filing: {len(filing_text):,} chars → calling Claude")
 
@@ -132,12 +136,12 @@ async def analyze_gap(
             ],
         )
     except anthropic.AuthenticationError:
-        raise HTTPException(status_code=503, detail="Invalid ANTHROPIC_API_KEY")
+        raise HTTPException(status_code=503, detail="LLM service unavailable")
     except anthropic.RateLimitError:
-        raise HTTPException(status_code=429, detail="Claude rate limit — try again shortly")
+        raise HTTPException(status_code=429, detail="LLM rate limit — try again shortly")
     except Exception as exc:
         logger.error(f"Claude API error for {ticker}: {exc}")
-        raise HTTPException(status_code=502, detail=f"LLM error: {exc}")
+        raise HTTPException(status_code=502, detail="LLM error — see server logs")
 
     tool_result = next(
         (block.input for block in response.content if getattr(block, "type", None) == "tool_use"),
@@ -151,4 +155,4 @@ async def analyze_gap(
         return GapAnalysisOutput.model_validate(tool_result)
     except Exception as exc:
         logger.error(f"Schema validation failed for {ticker}: {exc}\nData: {tool_result}")
-        raise HTTPException(status_code=502, detail=f"LLM output schema mismatch: {exc}")
+        raise HTTPException(status_code=502, detail="LLM output schema mismatch — see server logs")

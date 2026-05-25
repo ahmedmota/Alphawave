@@ -89,7 +89,7 @@ def test_gap_503_when_no_api_key(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     resp = CLIENT.post("/api/gap?ticker=AAPL")
     assert resp.status_code == 503
-    assert "ANTHROPIC_API_KEY" in resp.json()["detail"]
+    assert "unavailable" in resp.json()["detail"].lower()
 
 
 # ---------------------------------------------------------------------------
@@ -115,7 +115,7 @@ def test_gap_502_when_edgar_download_fails():
         resp = CLIENT.post("/api/gap?ticker=AAPL")
 
     assert resp.status_code == 502
-    assert "EDGAR download failed" in resp.json()["detail"]
+    assert "failed" in resp.json()["detail"].lower()
 
 
 # ---------------------------------------------------------------------------
@@ -141,7 +141,7 @@ def test_gap_503_on_authentication_error():
         resp = CLIENT.post("/api/gap?ticker=AAPL")
 
     assert resp.status_code == 503
-    assert "Invalid ANTHROPIC_API_KEY" in resp.json()["detail"]
+    assert "unavailable" in resp.json()["detail"].lower()
 
 
 def test_gap_429_on_rate_limit():

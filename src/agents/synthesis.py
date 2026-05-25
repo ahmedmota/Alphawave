@@ -11,17 +11,13 @@ directional_view is optional and synthesised from analyst signals.
 """
 
 import json
-import os
 from typing import Any
 
-import duckdb
 from loguru import logger
-from pydantic import BaseModel, Field
 
+from src.db.writer import execute_write_returning
 from src.llm.router import build_router
 from src.models.gap_analysis import GapAnalysisOutput
-
-_DUCKDB_PATH = os.getenv("DUCKDB_PATH", "./data/quant_terminal.db")
 
 _TOOL_NAME = "report_gap_analysis"
 _TOOL_DESCRIPTION = (
@@ -80,30 +76,26 @@ def _format_analyst_inputs(state: dict[str, Any]) -> str:
     )
 
 
-def _persist_report_sync(ticker: str, report: GapAnalysisOutput) -> int:
-    """Insert the report into research_reports and return the new row id."""
-    conn = duckdb.connect(_DUCKDB_PATH)
-    try:
-        row = conn.execute(
-            """
-            INSERT INTO research_reports
-                (ticker, gaps_detected, coverage_score, red_flags,
-                 what_to_investigate_next, directional_view)
-            VALUES (?, ?, ?, ?, ?, ?)
-            RETURNING id
-            """,
-            [
-                ticker.upper(),
-                json.dumps([g.model_dump() for g in report.gaps_detected]),
-                report.coverage_score,
-                json.dumps([f.model_dump() for f in report.red_flags]),
-                json.dumps(report.what_to_investigate_next),
-                json.dumps(report.directional_view.model_dump()) if report.directional_view else None,
-            ],
-        ).fetchone()
-        return row[0] if row else -1
-    finally:
-        conn.close()
+async def _persist_report(ticker: str, report: GapAnalysisOutput) -> int:
+    """Insert the report into research_reports via the serialised write lock."""
+    rows = await execute_write_returning(
+        """
+        INSERT INTO research_reports
+            (ticker, gaps_detected, coverage_score, red_flags,
+             what_to_investigate_next, directional_view)
+        VALUES (?, ?, ?, ?, ?, ?)
+        RETURNING id
+        """,
+        [
+            ticker.upper(),
+            json.dumps([g.model_dump() for g in report.gaps_detected]),
+            report.coverage_score,
+            json.dumps([f.model_dump() for f in report.red_flags]),
+            json.dumps(report.what_to_investigate_next),
+            json.dumps(report.directional_view.model_dump()) if report.directional_view else None,
+        ],
+    )
+    return rows[0][0] if rows else -1
 
 
 async def run_synthesis(ticker: str) -> GapAnalysisOutput:
@@ -133,7 +125,6 @@ async def run_synthesis_agent(state: dict[str, Any]) -> GapAnalysisOutput:
 
 
 async def _synthesise_from_state(state: dict[str, Any], ticker: str) -> GapAnalysisOutput:
-    import asyncio
     from src.agents.reflection import build_reflection_context
 
     router = build_router()
@@ -154,7 +145,7 @@ async def _synthesise_from_state(state: dict[str, Any], ticker: str) -> GapAnaly
 
     report = GapAnalysisOutput.model_validate(data)
 
-    row_id = await asyncio.to_thread(_persist_report_sync, ticker, report)
+    row_id = await _persist_report(ticker, report)
     logger.info(
         f"{ticker}: synthesis complete — {len(report.gaps_detected)} gaps, "
         f"coverage={report.coverage_score:.2f}, report_id={row_id} "

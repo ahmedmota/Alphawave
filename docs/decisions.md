@@ -84,3 +84,91 @@ FastAPI app was module-level — no way to instantiate a test app without import
 2026-05-25 16:49  W6.4 ✓  python eval.py fundamental_agent → 10/10 success; recall 9/10=90% ≥ 70% ✓; fixes: UNH/BA filing_year 2026→2025, KO full_text ref scoring, MSFT/DIS/JPM force re-ingest (57/77/54 chunks). JPM still pulls FY2024 (1 section extracted vs 3 for others) — known data gap, doesn't affect gate.
 2026-05-25 16:54  W6.5 ✓  README.md + BETA_ONBOARDING.md created; curl /api/v1/research AAPL command present in README; all 6 required keys (ANTHROPIC_API_KEY, OPENAI_API_KEY, ALPACA_API_KEY, NEWSAPI_KEY, REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET) in .env.example; EDGAR_IDENTITY and Docker instructions included.
 2026-05-25 16:58  W6.1 ✓  localhost:3000/history renders table (15 rows visible in build, 3 sampled via curl /api/v1/reports); ticker filter and pagination present; View → links to /history/{id}; TypeScript build clean; GET /api/v1/reports 200 OK confirmed.
+2026-05-25 17:07  Phase 1 regression sweep ✗  41/49 passed, 8 failed, 1 skipped. FAILURES: W1.2: gap endpoint missing gaps_detected or coverage_score W1.3: npm run build failed or no .next directory W3.1: EDGAR filing download failed or didn't contain Risk Factors W3.2: ChromaDB RAG query failed (collection may be empty — re-ingest AAPL) W3.3: checkpoint resume test failed W4.1: Technical Agent failed — 2026-05-25 17:06:20.467 | INFO     | src.agents.technical:run_technical_agent:172 - Technical Agent: starting for AAPL
+Traceback (most recent call last):
+  File "<string>", line 5, in <module>
+  File "/usr/lib/python3.12/asyncio/runners.py", line 194, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/asyncio/base_events.py", line 687, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/home/ahmed/projects/ai-quant-terminal/src/agents/technical.py", line 201, in run_technical_agent
+    router = build_router()
+             ^^^^^^^^^^^^^^
+  File "/home/ahmed/projects/ai-quant-terminal/src/llm/router.py", line 115, in build_router
+    raise RuntimeError(
+RuntimeError: No LLM providers configured. Set ANTHROPIC_API_KEY and/or OPENAI_API_KEY. W4.3: Sentiment Agent failed — 2026-05-25 17:06:23.596 | INFO     | src.agents.sentiment:run_sentiment_agent:132 - Sentiment Agent: starting for AAPL
+Traceback (most recent call last):
+  File "<string>", line 5, in <module>
+  File "/usr/lib/python3.12/asyncio/runners.py", line 194, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/asyncio/base_events.py", line 687, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/home/ahmed/projects/ai-quant-terminal/src/agents/sentiment.py", line 171, in run_sentiment_agent
+    router = build_router()
+             ^^^^^^^^^^^^^^
+  File "/home/ahmed/projects/ai-quant-terminal/src/llm/router.py", line 115, in build_router
+    raise RuntimeError(
+RuntimeError: No LLM providers configured. Set ANTHROPIC_API_KEY and/or OPENAI_API_KEY. W5.2: Pattern Agent failed — 2026-05-25 17:06:49.627 | INFO     | src.data.chart:_render_chart_async:326 - chart: cache hit for AAPL → data/charts/AAPL_20260525_131533.png
+Traceback (most recent call last):
+  File "<string>", line 5, in <module>
+  File "/usr/lib/python3.12/asyncio/runners.py", line 194, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/asyncio/base_events.py", line 687, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/home/ahmed/projects/ai-quant-terminal/src/agents/pattern.py", line 44, in run_pattern_agent
+    router = build_router()
+             ^^^^^^^^^^^^^^
+  File "/home/ahmed/projects/ai-quant-terminal/src/llm/router.py", line 115, in build_router
+    raise RuntimeError(
+RuntimeError: No LLM providers configured. Set ANTHROPIC_API_KEY and/or OPENAI_API_KEY.
+2026-05-25 17:13  Phase 1 regression sweep ✗  48/49 passed, 1 failed, 1 skipped. FAILURES: W1.2: gap endpoint missing gaps_detected or coverage_score
+2026-05-25 17:17  Phase 1 regression sweep ✓  49/49 passed, 1 skipped. All W1.1–W6.5 acceptance checks green.
+
+## /review — Phase 1 Code Review (Session B exit gate, 2026-05-25)
+
+**Diff base**: ec8335d (parent of W1.1 scaffold commit) — 85 files, 14,158 insertions, 41 commits
+
+**Specialist agents run**: security-reviewer, python-reviewer (duplication), python-reviewer (testing), adversarial code-reviewer
+
+### Findings fixed in this session (8 items)
+
+| ID | Severity | File | Fix applied |
+|----|----------|------|-------------|
+| C1 | CRITICAL | ingest.py | `/api/v1/internal/ingest` now gated by `X-Internal-Secret` header (Depends on `require_internal_secret`) |
+| H1 | HIGH | main.py + routes | `slowapi` rate limiter added: 10/min on `/api/gap` and `/api/v1/research`; 60/min on ingest |
+| H2 | HIGH | gap.py, ingest.py, research.py | Raw `str(exc)` no longer leaked in HTTP responses; internals logged server-side only |
+| H3 | HIGH | gap.py, ingest.py, research.py | Ticker validated with `^[A-Z]{1,6}$` regex before any downstream call |
+| H4 | HIGH | synthesis.py | `_persist_report_sync` replaced with `_persist_report` (async, via `execute_write_returning`); write lock contention with technical agent eliminated |
+| H5 | HIGH | test_llm_fallback_schema.py | Converted from script-style (`if __name__ == "__main__"`) to 5 pytest-discoverable `@pytest.mark.asyncio` parametrised tests; all 5 pass |
+| M1 | MEDIUM | main.py | CORS narrowed: `allow_methods=["GET","POST"]`, `allow_headers=["Content-Type","Authorization","X-Internal-Secret"]` |
+| M2 | MEDIUM | pattern.py | JSON extraction hardened: regex now extracts first `{...}` span to handle prose-prefixed vision LLM responses; `JSONDecodeError` caught, returns empty dict (graceful degradation) |
+
+### Deferred findings (acceptable for 5–10 beta users)
+
+| ID | Severity | Finding | Rationale for deferral |
+|----|----------|---------|------------------------|
+| D1 | HIGH | `_INSERT_OHLCV` duplicated in ingest.py, technical.py, chart.py | Extract to `src/db/queries.py` in Phase 2 cleanup — no divergence yet |
+| D2 | HIGH | `_local_extrema` duplicated in chart.py and technical.py | Extract to `src/data/indicators.py` in Phase 2; identical implementations |
+| D3 | HIGH | `_read_ohlcv_sync` diverged between chart.py (defensive coercions) and technical.py (no coercion) | Consolidate into `src/db/reader.py` in Phase 2; technical.py applies coercion independently so no live bug today |
+| D4 | MEDIUM | gap.py creates per-request `AsyncAnthropic` client, bypassing LLM router cost tracking | Prototype-only route; cost tracking gap noted. Refactor in Phase 2 when gap.py is fully replaced by research.py |
+| D5 | MEDIUM | Agent entrypoints (`run_*_agent`) have no integration tests | True for all 7 entrypoints. Agent integration tests require real API keys; defer to Phase 2 eval harness |
+
+### Post-fix test count: 58/58 passed (0 failures)
+
+**Verdict: APPROVED** — all CRITICAL and HIGH blocking issues resolved. Regression sweep stays green.
+**Next session**: Session C — ECC security-scan + security-review skill (CLAUDE.md §3 Phase 1 exit gate).
