@@ -30,6 +30,7 @@ praw>=7.7.1
 
 # Technical analysis
 pandas-ta>=0.3.14b0
+vaderSentiment>=3.3.2
 # TA-Lib requires system package first: sudo apt-get install -y libta-lib-dev
 # Then uncomment: TA-Lib>=0.4.28
 

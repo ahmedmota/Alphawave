@@ -1,0 +1,190 @@
+"""
+Sentiment Analyst Agent.
+
+Fetches Reddit posts from r/wallstreetbets, r/stocks, r/investing (7 days),
+scores titles with VADER, and synthesises SentimentAnalysis via Haiku 4.5.
+
+Prompt injection mitigation: LLM receives only aggregated VADER stats and
+mention counts — raw post text never reaches the LLM.
+"""
+
+import asyncio
+import os
+from datetime import datetime, timezone
+
+from loguru import logger
+from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
+
+from src.llm.router import build_router
+from src.models.agent_schemas import SentimentAnalysis
+
+_SUBREDDITS = "wallstreetbets+stocks+investing"
+_MAX_POSTS = 100
+_TOOL_NAME = "report_sentiment_analysis"
+_TOOL_DESCRIPTION = (
+    "Report social media sentiment analysis for a publicly traded stock based on "
+    "pre-computed Reddit mention statistics and VADER sentiment scores."
+)
+
+_SYSTEM_PROMPT = """You are a senior quantitative sentiment analyst.
+You receive aggregated Reddit mention statistics and VADER scores for a stock.
+Produce structured SentimentAnalysis from the provided data.
+
+CRITICAL RULES:
+1. social_momentum must be exactly one of: accelerating, decelerating, stable.
+2. reddit_sentiment must be in [-1, 1] — use the avg_compound value provided.
+3. confidence (1-10): reflect data quality (more posts = higher confidence, 1-2 for sparse data).
+4. summary: 2-3 sentences citing the stats. Do not invent Reddit posts or data."""
+
+_VADER = SentimentIntensityAnalyzer()
+
+
+def _fetch_reddit_sync(ticker: str, client_id: str, client_secret: str) -> list[dict]:
+    import praw
+
+    reddit = praw.Reddit(
+        client_id=client_id,
+        client_secret=client_secret,
+        user_agent=f"AIQuantTerminal/1.0 (analysis bot)",
+        check_for_async=False,
+    )
+    subreddit = reddit.subreddit(_SUBREDDITS)
+    posts = []
+    try:
+        for submission in subreddit.search(
+            ticker,
+            time_filter="week",
+            limit=_MAX_POSTS,
+            sort="relevance",
+        ):
+            created = datetime.fromtimestamp(submission.created_utc, tz=timezone.utc)
+            posts.append({
+                "title": submission.title,
+                "score": int(submission.score),
+                "created_utc": submission.created_utc,
+                "age_days": (datetime.now(tz=timezone.utc) - created).total_seconds() / 86400,
+            })
+    except Exception as exc:
+        logger.warning(f"Reddit fetch failed for {ticker}: {exc}")
+    return posts
+
+
+async def _fetch_reddit(ticker: str) -> list[dict]:
+    client_id = os.getenv("REDDIT_CLIENT_ID", "").strip()
+    client_secret = os.getenv("REDDIT_CLIENT_SECRET", "").strip()
+    if not client_id or not client_secret:
+        logger.info(f"Sentiment Agent: Reddit credentials not set — returning empty for {ticker}")
+        return []
+    return await asyncio.to_thread(_fetch_reddit_sync, ticker, client_id, client_secret)
+
+
+def _analyse_posts(posts: list[dict]) -> dict:
+    if not posts:
+        return {
+            "count": 0,
+            "avg_compound": 0.0,
+            "positive": 0,
+            "negative": 0,
+            "neutral": 0,
+            "recent_count": 0,  # last 3 days
+            "older_count": 0,   # days 4-7
+        }
+
+    scores = [_VADER.polarity_scores(p["title"]) for p in posts]
+    compounds = [s["compound"] for s in scores]
+    avg_compound = sum(compounds) / len(compounds)
+
+    pos = sum(1 for c in compounds if c >= 0.05)
+    neg = sum(1 for c in compounds if c <= -0.05)
+    neu = len(compounds) - pos - neg
+
+    recent = sum(1 for p in posts if p["age_days"] <= 3)
+    older = sum(1 for p in posts if 3 < p["age_days"] <= 7)
+
+    return {
+        "count": len(posts),
+        "avg_compound": round(avg_compound, 4),
+        "positive": pos,
+        "negative": neg,
+        "neutral": neu,
+        "recent_count": recent,
+        "older_count": older,
+    }
+
+
+def _momentum(stats: dict) -> str:
+    recent, older = stats["recent_count"], stats["older_count"]
+    if older == 0:
+        return "accelerating" if recent > 3 else "stable"
+    ratio = recent / older
+    if ratio > 1.3:
+        return "accelerating"
+    if ratio < 0.7:
+        return "decelerating"
+    return "stable"
+
+
+async def run_sentiment_agent(ticker: str) -> SentimentAnalysis:
+    ticker = ticker.upper()
+    logger.info(f"Sentiment Agent: starting for {ticker}")
+
+    posts = await _fetch_reddit(ticker)
+    stats = _analyse_posts(posts)
+
+    if stats["count"] == 0:
+        logger.info(f"Sentiment Agent {ticker}: no Reddit data — returning low-confidence placeholder")
+        return SentimentAnalysis(
+            ticker=ticker,
+            reddit_mentions_7d=0,
+            reddit_sentiment=0.0,
+            social_momentum="stable",
+            confidence=2,
+            summary=f"Insufficient Reddit data for {ticker}. No posts retrieved in the past 7 days.",
+        )
+
+    momentum = _momentum(stats)
+    sentiment_val = max(-1.0, min(1.0, stats["avg_compound"]))
+    confidence = min(10, max(3, int(stats["count"] / 5)))
+
+    prompt = f"""Analyse Reddit sentiment for {ticker} based on the following aggregated statistics.
+
+Ticker: {ticker}
+Reddit mentions (7 days): {stats['count']}
+  - Last 3 days: {stats['recent_count']} posts
+  - Days 4-7: {stats['older_count']} posts
+VADER scores:
+  - Average compound: {stats['avg_compound']} (range: -1.0 to +1.0)
+  - Positive: {stats['positive']} | Negative: {stats['negative']} | Neutral: {stats['neutral']}
+Derived momentum: {momentum}
+Data confidence: {confidence}/10 (based on post volume)
+
+Produce SentimentAnalysis with:
+- reddit_mentions_7d: {stats['count']}
+- reddit_sentiment: {sentiment_val:.4f}
+- social_momentum: {momentum}
+- confidence: {confidence}
+- summary: 2-3 sentences citing the mention volume and sentiment breakdown"""
+
+    router = build_router()
+    raw_dict, _ = await router.complete_structured(
+        prompt=prompt,
+        tool_name=_TOOL_NAME,
+        tool_description=_TOOL_DESCRIPTION,
+        output_schema=SentimentAnalysis,
+        system=_SYSTEM_PROMPT,
+        model="claude-haiku-4-5-20251001",
+        max_tokens=400,
+    )
+
+    raw_dict["ticker"] = ticker
+    raw_dict["reddit_mentions_7d"] = stats["count"]
+    raw_dict["reddit_sentiment"] = sentiment_val
+    raw_dict["social_momentum"] = momentum
+    raw_dict["confidence"] = confidence
+
+    result = SentimentAnalysis.model_validate(raw_dict)
+    logger.info(
+        f"Sentiment Agent {ticker}: mentions={result.reddit_mentions_7d}, "
+        f"sentiment={result.reddit_sentiment:.3f}, momentum={result.social_momentum}"
+    )
+    return result

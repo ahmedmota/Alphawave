@@ -29,6 +29,11 @@ Also hardened Next.js rewrite proxy default from `localhost` to `127.0.0.1` to a
 
 2026-05-21 perf ✓  EDGAR section extraction: AAPL 700K→94K chars (23K tokens), NVDA 700K→153K chars (38K tokens); download 6-8s; expected P95 total <40s vs prior 90-120s. Falls back to 200K-char cap if TenK.sections unavailable.
 
+2026-05-25 W4.1 ✓  run_technical_agent('AAPL') → trend=bullish, rsi=74.7, support>0 True, resistance>0 True; elapsed ~5s; provider=openai/gpt-4o (Anthropic credits exhausted — fallback working).
+2026-05-25 W4.2 ✓  run_news_agent('AAPL') → headline_count_7d>=0 True, dominant_sentiment valid True, key_topics>=1 True; graceful placeholder returned (NEWS_API_KEY not set).
+2026-05-25 W4.3 ✓  run_sentiment_agent('AAPL') → mentions>=0 True, sentiment in [-1,1] True, momentum valid True; confidence=2 placeholder (no Reddit credentials).
+2026-05-25 W4.4 ✓  run_research('AAPL','w4-test') → elapsed=16.4s < 70s, all_done:True (fundamental+technical+news+sentiment); no errors; pattern returned not_implemented stub (W5).
+
 2026-05-21 W3.5 ✓  eval.py fundamental_agent → recall_rate=0.70 (7/10 ≥ 0.50 threshold). Misses: TSLA/BA cite MD&A not Item 1A (prompt target); JPM year label mismatch (FY2024 vs GT 2026). All 10 tickers completed without crash.
 2026-05-21 W3.4 ✓  run_fundamental_agent('AAPL') → confidence=9 True True (red_flags=3, source_filings=3); elapsed 19.1s < 45s. Provider: openai/gpt-4o (Anthropic credits exhausted — fallback working). source_filings[0]: '10-K FY2025 Item 7 MD&A'.
 2026-05-21 W3.3 ✓  build_research_graph('TEST') → compiled: True; test_checkpoint_resume PASSED — node_a/node_b run first, synthesize skipped; resume runs only synthesize, analyst nodes not re-run.
