@@ -1,25 +1,27 @@
 """
 News Analyst Agent.
 
-Fetches headlines from NewsAPI (7 days), scores each with VADER,
-aggregates stats, and synthesises NewsAnalysis using Claude Haiku 4.5.
-Falls back to a neutral placeholder when NEWS_API_KEY is not set.
+Fetches headlines from up to three sources (newsapi.org, newsapi.ai,
+newsdata.io), deduplicates, scores with VADER, and synthesises
+NewsAnalysis using Claude Haiku 4.5.
 
 Prompt injection mitigation: LLM receives aggregated VADER stats and a
-truncated headline list — not raw article bodies.
+truncated headline sample — not raw article bodies.
 """
 
 import asyncio
 import os
+import re
 from datetime import datetime, timedelta, timezone
 
+import httpx
 from loguru import logger
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 
 from src.llm.router import build_router
 from src.models.agent_schemas import NewsAnalysis
 
-_MAX_HEADLINES = 30
+_MAX_PER_SOURCE = 30
 _TOOL_NAME = "report_news_analysis"
 _TOOL_DESCRIPTION = (
     "Report news sentiment analysis for a publicly traded stock based on "
@@ -39,7 +41,95 @@ CRITICAL RULES:
 _VADER = SentimentIntensityAnalyzer()
 
 
-def _score_headlines(headlines: list[str]) -> dict:
+# ---------------------------------------------------------------------------
+# Source fetchers
+# ---------------------------------------------------------------------------
+
+def _fetch_newsapi_org_sync(ticker: str, api_key: str) -> list[str]:
+    from newsapi import NewsApiClient
+
+    client = NewsApiClient(api_key=api_key)
+    since = (datetime.now(tz=timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
+    try:
+        resp = client.get_everything(
+            q=ticker,
+            from_param=since,
+            language="en",
+            sort_by="relevancy",
+            page_size=_MAX_PER_SOURCE,
+        )
+        articles = resp.get("articles") or []
+        return [a["title"] for a in articles if a.get("title")]
+    except Exception as exc:
+        logger.warning(f"newsapi.org fetch failed for {ticker}: {exc}")
+        return []
+
+
+async def _fetch_newsapi_ai(ticker: str, api_key: str) -> list[str]:
+    since = (datetime.now(tz=timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
+    payload = {
+        "action": "getArticles",
+        "keyword": ticker,
+        "lang": "eng",
+        "dateStart": since,
+        "articlesCount": _MAX_PER_SOURCE,
+        "articlesSortBy": "relevance",
+        "resultType": "articles",
+        "dataType": ["news"],
+        "apiKey": api_key,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                "https://newsapi.ai/api/v1/article/getArticles", json=payload
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            articles = data.get("articles", {}).get("results", [])
+            return [a["title"] for a in articles if a.get("title")]
+    except Exception as exc:
+        logger.warning(f"newsapi.ai fetch failed for {ticker}: {exc}")
+        return []
+
+
+async def _fetch_newsdata_io(ticker: str, api_key: str) -> list[str]:
+    params = {
+        "apikey": api_key,
+        "q": ticker,
+        "language": "en",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get("https://newsdata.io/api/1/news", params=params)
+            resp.raise_for_status()
+            data = resp.json()
+            results = data.get("results") or []
+            return [a["title"] for a in results if a.get("title")]
+    except Exception as exc:
+        logger.warning(f"newsdata.io fetch failed for {ticker}: {exc}")
+        return []
+
+
+# ---------------------------------------------------------------------------
+# Deduplication + scoring
+# ---------------------------------------------------------------------------
+
+def _normalise(title: str) -> str:
+    return re.sub(r"[^a-z0-9 ]", "", title.lower())[:80]
+
+
+def _deduplicate(headlines: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for h in headlines:
+        key = _normalise(h)
+        if key not in seen:
+            seen.add(key)
+            out.append(h)
+    return out
+
+
+def _score(headlines: list[str]) -> dict:
     if not headlines:
         return {"count": 0, "positive": 0, "negative": 0, "neutral": 0, "avg_compound": 0.0}
     scores = [_VADER.polarity_scores(h) for h in headlines]
@@ -56,49 +146,58 @@ def _score_headlines(headlines: list[str]) -> dict:
     }
 
 
-def _fetch_headlines_sync(ticker: str, api_key: str) -> list[str]:
-    from newsapi import NewsApiClient
-
-    client = NewsApiClient(api_key=api_key)
-    since = (datetime.now(tz=timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
-    try:
-        resp = client.get_everything(
-            q=ticker,
-            from_param=since,
-            language="en",
-            sort_by="relevancy",
-            page_size=_MAX_HEADLINES,
-        )
-        articles = resp.get("articles") or []
-        return [a["title"] for a in articles if a.get("title")]
-    except Exception as exc:
-        logger.warning(f"NewsAPI fetch failed for {ticker}: {exc}")
-        return []
-
-
-async def _fetch_headlines(ticker: str) -> list[str]:
-    api_key = os.getenv("NEWS_API_KEY", "").strip()
-    if not api_key:
-        logger.info(f"News Agent: NEWS_API_KEY not set — returning empty headlines for {ticker}")
-        return []
-    return await asyncio.to_thread(_fetch_headlines_sync, ticker, api_key)
-
+# ---------------------------------------------------------------------------
+# Main entry point
+# ---------------------------------------------------------------------------
 
 async def run_news_agent(ticker: str) -> NewsAnalysis:
     ticker = ticker.upper()
     logger.info(f"News Agent: starting for {ticker}")
 
-    headlines = await _fetch_headlines(ticker)
-    stats = _score_headlines(headlines)
+    org_key = os.getenv("NEWS_API_KEY", "").strip()
+    ai_key = os.getenv("NEWSAPI_AI_KEY", "").strip()
+    nd_key = os.getenv("NEWSDATA_API_KEY", "").strip()
 
-    if stats["count"] == 0:
-        logger.info(f"News Agent {ticker}: no headlines — returning neutral placeholder")
+    fetch_tasks = []
+    if org_key:
+        fetch_tasks.append(asyncio.to_thread(_fetch_newsapi_org_sync, ticker, org_key))
+    if ai_key:
+        fetch_tasks.append(_fetch_newsapi_ai(ticker, ai_key))
+    if nd_key:
+        fetch_tasks.append(_fetch_newsdata_io(ticker, nd_key))
+
+    if not fetch_tasks:
+        logger.info(f"News Agent: no API keys set — returning neutral placeholder for {ticker}")
         return NewsAnalysis(
             ticker=ticker,
             headline_count_7d=0,
             dominant_sentiment="mixed",
             key_topics=["no recent news"],
-            summary=f"No news headlines available for {ticker} in the past 7 days.",
+            summary=f"No news API keys configured. Cannot retrieve headlines for {ticker}.",
+        )
+
+    batches = await asyncio.gather(*fetch_tasks, return_exceptions=True)
+    all_headlines: list[str] = []
+    for batch in batches:
+        if isinstance(batch, list):
+            all_headlines.extend(batch)
+
+    headlines = _deduplicate(all_headlines)
+    stats = _score(headlines)
+
+    sources_used = sum([bool(org_key), bool(ai_key), bool(nd_key)])
+    logger.info(
+        f"News Agent {ticker}: {len(all_headlines)} raw → {len(headlines)} unique "
+        f"from {sources_used} source(s)"
+    )
+
+    if stats["count"] == 0:
+        return NewsAnalysis(
+            ticker=ticker,
+            headline_count_7d=0,
+            dominant_sentiment="mixed",
+            key_topics=["no recent news"],
+            summary=f"No headlines found for {ticker} in the past 7 days.",
         )
 
     dominant: str
@@ -109,11 +208,10 @@ async def run_news_agent(ticker: str) -> NewsAnalysis:
     else:
         dominant = "mixed"
 
-    sample = "\n".join(f"- {h}" for h in headlines[:15])
+    sample = "\n".join(f"- {h}" for h in headlines[:20])
     prompt = f"""Analyse news sentiment for {ticker} based on the following data.
 
-VADER statistics (last 7 days):
-- Total headlines: {stats['count']}
+VADER statistics (last 7 days, {sources_used} source(s), {stats['count']} unique headlines):
 - Positive: {stats['positive']} | Negative: {stats['negative']} | Neutral: {stats['neutral']}
 - Average compound score: {stats['avg_compound']} (range: -1.0 to +1.0)
 
