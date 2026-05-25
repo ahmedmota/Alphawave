@@ -53,6 +53,7 @@ Chose LangGraph native parallel fan-out (multiple add_edge from __start__ to eac
 ### eval.py agent resolution fix
 _load_agent() now tries 4 candidates: src.agents.<name> with run, src.agents.<name> with run_<name>, src.agents.<base> with run, src.agents.<base> with run_<base>_agent. Needed because agent files are named technical.py but eval CLI takes technical_agent. Also added load_dotenv(".env") so API keys are loaded when running from project root.
 
+2026-05-25 W5.6 ✓  POST /api/v1/research ticker=AAPL → HTTP 200; gaps_detected=4 ≥ 2, coverage_score=0.6, directional_view=BULLISH/0.7, reflection_context len=529, pattern_detected=ascending channel, pattern_implication=bullish, pattern_confidence=0.7. Frontend updated: /api/research proxy (150s timeout), reflection panel, pattern section.
 2026-05-25 W5.5 ✓  build_reflection_context('AAPL') → True True (len>0, 'AAPL' in ctx); shows prior coverage, view, signal, top gaps. build_reflection_context('ZZZZ') → '' (empty, not error). Context injected into Synthesis prompt.
 2026-05-25 W5.4 ✓  run_synthesis('AAPL') → True True True; gaps=5, coverage=0.40, source_ref='Reddit sentiment score -0.166', direction=NEUTRAL/0.4; db rows increment per call (5→6). openai/gpt-4o $0.0112.
 2026-05-25 W5.3 ✓  run_research_pipeline('AAPL') → 15.7s < 75s, all:True (fundamental+technical+news+sentiment+pattern). pattern=None/unclear (valid — confidence<0.5). No errors.

@@ -18,12 +18,18 @@ interface RedFlag {
   severity: "HIGH" | "MEDIUM";
 }
 
-interface GapAnalysisOutput {
+interface ResearchReport {
+  ticker: string;
+  timestamp: string;
   gaps_detected: ResearchGap[];
   coverage_score: number;
   red_flags: RedFlag[];
   what_to_investigate_next: string[];
   directional_view?: { direction: "BULLISH" | "BEARISH" | "NEUTRAL"; conviction: number };
+  reflection_context?: string;
+  pattern_detected?: string | null;
+  pattern_implication?: string | null;
+  pattern_confidence?: number | null;
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -38,6 +44,13 @@ const DIRECTION_STYLES: Record<string, string> = {
   BULLISH: "text-emerald-700",
   BEARISH: "text-red-700",
   NEUTRAL: "text-gray-600",
+};
+
+const IMPLICATION_STYLES: Record<string, string> = {
+  bullish: "text-emerald-700",
+  bearish: "text-red-700",
+  neutral: "text-gray-600",
+  unclear: "text-gray-400",
 };
 
 function pct(n: number) { return `${Math.round(n * 100)}%`; }
@@ -60,7 +73,7 @@ function GapCard({ gap }: { gap: ResearchGap }) {
         <h3 className="font-semibold text-sm leading-snug">{gap.category}</h3>
       </div>
       <blockquote className="border-l-2 border-gray-300 pl-3 text-sm text-gray-700 italic leading-relaxed">
-        "{gap.excerpt}"
+        &ldquo;{gap.excerpt}&rdquo;
       </blockquote>
       <p className="text-xs font-mono text-gray-500 bg-gray-50 rounded px-2 py-1 inline-block">
         {gap.source_ref}
@@ -92,7 +105,7 @@ function CoverageBar({ score }: { score: number }) {
 export default function GapAnalyzer() {
   const [ticker, setTicker]   = useState("");
   const [loading, setLoading] = useState(false);
-  const [result,  setResult]  = useState<GapAnalysisOutput | null>(null);
+  const [result,  setResult]  = useState<ResearchReport | null>(null);
   const [error,   setError]   = useState<string | null>(null);
   const [ran,     setRan]     = useState("");
 
@@ -106,16 +119,18 @@ export default function GapAnalyzer() {
     setError(null);
 
     try {
-      const res = await fetch(`/api/gap?ticker=${encodeURIComponent(t)}`, {
+      const res = await fetch("/api/research", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ticker: t }),
       });
 
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.detail ?? `HTTP ${res.status}`);
+        throw new Error((body as { detail?: string }).detail ?? `HTTP ${res.status}`);
       }
 
-      const data: GapAnalysisOutput = await res.json();
+      const data: ResearchReport = await res.json();
       setResult(data);
       setRan(t);
     } catch (err) {
@@ -168,8 +183,8 @@ export default function GapAnalyzer() {
         {!loading && !result && !error && (
           <div className="text-center py-20 text-gray-400 no-print">
             <p className="text-4xl mb-3">⌕</p>
-            <p className="text-sm">Enter a ticker above to detect research gaps in the latest 10-K.</p>
-            <p className="text-xs mt-1">Powered by SEC EDGAR + Claude Sonnet · ~60 s per report</p>
+            <p className="text-sm">Enter a ticker above to run a full 5-agent research report.</p>
+            <p className="text-xs mt-1">Powered by SEC EDGAR + Technical + News + Sentiment + Pattern · ~90 s per report</p>
           </div>
         )}
 
@@ -177,8 +192,8 @@ export default function GapAnalyzer() {
         {loading && (
           <div className="text-center py-20 text-gray-500 no-print">
             <div className="inline-block w-5 h-5 border-2 border-gray-300 border-t-gray-800 rounded-full animate-spin mb-4" />
-            <p className="text-sm">Downloading 10-K and running gap analysis…</p>
-            <p className="text-xs mt-1 text-gray-400">This takes ~60 s — reading the full filing</p>
+            <p className="text-sm">Running 5-agent research pipeline…</p>
+            <p className="text-xs mt-1 text-gray-400">Fundamental · Technical · News · Sentiment · Pattern — ~90 s</p>
           </div>
         )}
 
@@ -194,12 +209,12 @@ export default function GapAnalyzer() {
         {result && !loading && (
           <article className="space-y-8">
 
-            {/* Report header (visible in print) */}
+            {/* Report header */}
             <div className="flex items-start justify-between border-b border-gray-200 pb-5">
               <div>
                 <h2 className="text-2xl font-bold">{ran}</h2>
                 <p className="text-sm text-gray-500 mt-0.5">
-                  Research Gap Analysis · {result.gaps_detected.length} gaps detected
+                  Research Report · {result.gaps_detected.length} gaps detected
                 </p>
               </div>
               {result.directional_view && (
@@ -224,6 +239,44 @@ export default function GapAnalyzer() {
                 Management · Debt · Going-concern · Concentration · Litigation
               </p>
             </div>
+
+            {/* Pattern analysis */}
+            {(result.pattern_detected || result.pattern_implication) && (
+              <section className="border border-gray-200 rounded-lg p-5 space-y-2">
+                <p className="text-xs uppercase tracking-widest text-gray-400 font-medium">
+                  Chart Pattern
+                </p>
+                <div className="flex items-center gap-3">
+                  {result.pattern_detected ? (
+                    <span className="font-semibold text-sm">{result.pattern_detected}</span>
+                  ) : (
+                    <span className="text-sm text-gray-400 italic">No clear pattern</span>
+                  )}
+                  {result.pattern_implication && (
+                    <span className={`text-sm font-medium capitalize ${IMPLICATION_STYLES[result.pattern_implication] ?? IMPLICATION_STYLES.unclear}`}>
+                      · {result.pattern_implication}
+                    </span>
+                  )}
+                  {result.pattern_confidence != null && result.pattern_confidence > 0 && (
+                    <span className="text-xs text-gray-400 ml-auto">
+                      {pct(result.pattern_confidence)} confidence
+                    </span>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* Prior research context */}
+            {result.reflection_context && (
+              <section className="border border-blue-100 bg-blue-50 rounded-lg p-5">
+                <p className="text-xs uppercase tracking-widest text-blue-400 font-medium mb-3">
+                  Prior Research Context
+                </p>
+                <pre className="text-xs text-blue-900 whitespace-pre-wrap font-mono leading-relaxed">
+                  {result.reflection_context}
+                </pre>
+              </section>
+            )}
 
             {/* Gaps by severity */}
             {[
