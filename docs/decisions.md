@@ -53,6 +53,11 @@ Chose LangGraph native parallel fan-out (multiple add_edge from __start__ to eac
 ### eval.py agent resolution fix
 _load_agent() now tries 4 candidates: src.agents.<name> with run, src.agents.<name> with run_<name>, src.agents.<base> with run, src.agents.<base> with run_<base>_agent. Needed because agent files are named technical.py but eval CLI takes technical_agent. Also added load_dotenv(".env") so API keys are loaded when running from project root.
 
+2026-05-25 W5.1 ✓  render_chart('AAPL',90) → True True True (exists, >10KB, .png); 99KB PNG; cache hit on 2nd call returns same path without re-render. kaleido Chrome auto-installed via kaleido.get_chrome().
+
+### W5.1 kaleido Chrome dependency
+kaleido v1+ requires Chrome for PNG export. `plotly_get_chrome` is interactive (prompts y/n, fails in non-TTY). Use `python -c "import asyncio, kaleido; asyncio.run(kaleido.get_chrome())"` — non-interactive, works in scripts. One-time install per machine; subsequent renders use cached Chrome binary.
+
 ### create_app() factory rationale
 FastAPI app was module-level — no way to instantiate a test app without importing side effects. Factory pattern allows tests/test_app.py to call create_app() with overridden deps. Existing uvicorn command (uvicorn src.api.main:app) unchanged.
 
