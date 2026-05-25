@@ -34,6 +34,8 @@ Also hardened Next.js rewrite proxy default from `localhost` to `127.0.0.1` to a
 2026-05-25 W4.3 ✓  run_sentiment_agent('AAPL') → mentions>=0 True, sentiment in [-1,1] True, momentum valid True; confidence=2 placeholder (no Reddit credentials).
 2026-05-25 W4.4 ✓  run_research('AAPL','w4-test') → elapsed=16.4s < 70s, all_done:True (fundamental+technical+news+sentiment); no errors; pattern returned not_implemented stub (W5).
 
+2026-05-25 W4 regression sweep ✓  W2.3(501 rows) W3.4(confidence=9,red_flags=3) W4.1(bullish,rsi=74.7) W4.2(61 headlines,positive) W4.3(6 mentions,score=-0.17,stable) W4.4(11.8s,all_done=True). All green. Reddit switched to public JSON API (no OAuth). News Agent fans out across 3 sources (60+ unique headlines).
+
 2026-05-21 W3.5 ✓  eval.py fundamental_agent → recall_rate=0.70 (7/10 ≥ 0.50 threshold). Misses: TSLA/BA cite MD&A not Item 1A (prompt target); JPM year label mismatch (FY2024 vs GT 2026). All 10 tickers completed without crash.
 2026-05-21 W3.4 ✓  run_fundamental_agent('AAPL') → confidence=9 True True (red_flags=3, source_filings=3); elapsed 19.1s < 45s. Provider: openai/gpt-4o (Anthropic credits exhausted — fallback working). source_filings[0]: '10-K FY2025 Item 7 MD&A'.
 2026-05-21 W3.3 ✓  build_research_graph('TEST') → compiled: True; test_checkpoint_resume PASSED — node_a/node_b run first, synthesize skipped; resume runs only synthesize, analyst nodes not re-run.
