@@ -12,6 +12,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from src.api.rate_limit import limiter
+from src.api.routes.backtest import router as backtest_router
 from src.api.routes.gap import router as gap_router
 from src.api.routes.ingest import router as ingest_router
 from src.api.routes.reports import router as reports_router
@@ -81,6 +82,7 @@ def create_app() -> FastAPI:
         allow_headers=["Content-Type", "Authorization", "X-Internal-Secret"],
     )
 
+    application.include_router(backtest_router)
     application.include_router(gap_router)
     application.include_router(ingest_router)
     application.include_router(research_router)

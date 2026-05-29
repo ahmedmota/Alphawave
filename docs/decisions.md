@@ -356,3 +356,13 @@ All HIGH findings resolved. MEDIUM findings resolved. No CRITICAL findings ident
 
 ### UI timeout label
 Updated `GapAnalyzer.tsx` idle hint + loading spinner from `~90 s` to `~150 s` to reflect actual P95 with OHLCV auto-ingest for new tickers (Technical Agent triggers Alpaca fetch on first run, adds ~4s).
+
+---
+
+## Phase 2 — Week 7 (2026-05-29)
+
+2026-05-29 14:20  W7.1 ✓  BacktestParameters + BacktestResult models import; BacktestParameters(ticker='AAPL').model_dump() returns all 7 fields; BacktestResult validates OK
+2026-05-29 14:22  W7.2 ✓  save_backtest(r) → id=1; get_backtest_by_id(1).ticker='TEST'; get_latest_backtest('TEST', 30).ticker='TEST'
+2026-05-29 14:25  W7.3 ✓  run_momentum_backtest(800-day df) → sharpe=0.211, trades=4, equity_curve len=800; assertions pass
+2026-05-29 14:30  W7.4 ✓  POST /api/v1/backtest AAPL → id=1, sharpe_ratio=1.495, num_trades=2
+2026-05-29 14:31  W7.5 ✓  GET /api/v1/backtest/1 → ticker='AAPL'
