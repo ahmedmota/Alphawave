@@ -1,6 +1,7 @@
 import os
 from contextlib import asynccontextmanager
 
+import sentry_sdk
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -36,7 +37,29 @@ async def lifespan(app: FastAPI):
     yield
 
 
+def _init_sentry() -> None:
+    dsn = os.getenv("SENTRY_DSN", "").strip()
+    if not dsn:
+        return
+
+    def _scrub_pii(event, hint):
+        for scope in ("extra", "contexts"):
+            if scope in event:
+                for field in ("email_address", "webhook_url", "webhook_secret"):
+                    if field in event[scope]:
+                        event[scope][field] = "[REDACTED]"
+        return event
+
+    sentry_sdk.init(
+        dsn=dsn,
+        traces_sample_rate=0.1,
+        before_send=_scrub_pii,
+    )
+
+
 def create_app() -> FastAPI:
+    _init_sentry()
+
     application = FastAPI(
         title="AI Quant Research Terminal",
         version="1.0.0",
