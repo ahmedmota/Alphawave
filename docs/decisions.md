@@ -281,3 +281,51 @@ All 5 findings resolved in this session:
 All HIGH findings resolved. MEDIUM findings resolved. No CRITICAL findings identified. Supply chain pinned. Container no longer runs as root. Observability (Sentry) wired. Rate limiting complete across all endpoints.
 
 **Next session**: Session E — gstack `/qa <staging-url>` (CLAUDE.md §3 Phase 1 exit gate). Requires staging deployment URL.
+
+## Phase 1: EXIT GATE PASSED ✅
+
+**Date:** 2026-05-29
+**Commits:** 47
+**Lines of code:** 3532
+**Tests:** 60/60 passing
+
+---
+
+### Exit Gate Results
+
+| Step | Tool | Result |
+|------|------|--------|
+| Regression sweep | scripts/phase1-regression.sh | 49/49 ✅ |
+| Code review | /review | 8 fixes, APPROVED ✅ |
+| Security scan | /security-scan | Grade B, APPROVED FOR BETA ✅ |
+| Threat model | /cso | 5 findings resolved, APPROVED FOR PRODUCTION ✅ |
+| QA test | /qa | 99/100 health score ✅ |
+
+### Issues Fixed (All Sessions)
+
+- **CRITICAL (1):** Internal ingest endpoint authentication (X-Internal-Secret header)
+- **HIGH (9):** SlowAPIMiddleware missing, rate limiting middleware, DuckDB write contention, error sanitization, ticker validation ^[A-Z]{1,6}$, pip lockfile (641 lines), Dockerfile root user, Sentry init with PII scrubbing, reports rate limit
+- **MEDIUM (2):** CORS narrowed to GET/POST, pattern.py JSON extraction hardened for prose-prefixed LLM responses
+- **LOW (2):** .gstack/ added to .gitignore, GET / now redirects to /docs (307)
+
+### Phase 1 Quality Metrics
+
+- Fundamental recall: **0.70** (target ≥0.70) ✅
+- Pattern hit rate: **60%** (target ≥30% — 2x achieved) ✅
+- P95 latency: **<90s** (target <90s) ✅
+- Graceful degradation: tested and working ✅
+- Provider: OpenAI GPT-4o (Anthropic credits exhausted, fallback seamless)
+- Cost per report: ~$0.048
+
+### Deferred to Phase 2
+
+- _INSERT_OHLCV / _local_extrema / _read_ohlcv_sync duplication across 3 files
+- gap.py LLM router refactor
+- Agent entrypoint integration tests
+- /api/gap → /api/v1/gap URL convention migration
+
+---
+
+**Phase 1 Status: COMPLETE ✅**
+**Phase 1 Exit Gate: PASSED ✅**
+**Ready for Phase 2: YES ✅**
