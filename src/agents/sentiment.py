@@ -134,6 +134,61 @@ async def _fetch_reddit_json(ticker: str) -> list[dict]:
         return []
 
 
+async def _fetch_adanos(ticker: str) -> dict | None:
+    """
+    Fetch pre-aggregated Reddit sentiment via Adanos Market Sentiment API.
+    Returns a stats dict (same shape as _analyse_posts output) or None on failure.
+    Docs: https://api.adanos.org/docs
+    """
+    api_key = os.getenv("ADANOS_API_KEY", "").strip()
+    if not api_key:
+        return None
+
+    from datetime import timedelta
+    since = (datetime.now(tz=timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
+    url = f"https://api.adanos.org/reddit/stocks/v1/stock/{ticker}"
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(
+                url,
+                headers={"X-API-Key": api_key},
+                params={"from": since},
+            )
+            resp.raise_for_status()
+            data = resp.json()
+
+        mentions = int(data.get("mentions", 0))
+        if mentions == 0:
+            return None
+
+        sentiment = float(data.get("sentiment_score", 0.0))
+        bullish_pct = float(data.get("bullish_pct", 0.0))
+        bearish_pct = float(data.get("bearish_pct", 0.0))
+        neutral_pct = max(0.0, 100.0 - bullish_pct - bearish_pct)
+
+        trend_map = {"rising": "accelerating", "falling": "decelerating", "stable": "stable"}
+        momentum = trend_map.get(str(data.get("trend", "stable")), "stable")
+
+        logger.info(
+            f"Adanos: {ticker} — {mentions} mentions, "
+            f"sentiment={sentiment:.3f}, trend={data.get('trend')}"
+        )
+        return {
+            "count": mentions,
+            "avg_compound": max(-1.0, min(1.0, sentiment)),
+            "positive": int(bullish_pct * mentions / 100),
+            "negative": int(bearish_pct * mentions / 100),
+            "neutral": int(neutral_pct * mentions / 100),
+            "recent_count": mentions,
+            "older_count": 0,
+            "social_momentum": momentum,
+        }
+    except Exception as exc:
+        logger.warning(f"Adanos fetch failed for {ticker}: {exc}")
+        return None
+
+
 def _analyse_posts(posts: list[dict]) -> dict:
     if not posts:
         return {
@@ -186,23 +241,32 @@ async def run_sentiment_agent(ticker: str) -> SentimentAnalysis:
 
     posts = await _fetch_reddit_json(ticker)
     stats = _analyse_posts(posts)
+    source = "Reddit"
 
     if stats["count"] == 0:
-        logger.info(f"Sentiment Agent {ticker}: no Reddit data — returning low-confidence placeholder")
+        adanos_stats = await _fetch_adanos(ticker)
+        if adanos_stats:
+            stats = adanos_stats
+            source = "Adanos"
+
+    if stats["count"] == 0:
+        logger.info(f"Sentiment Agent {ticker}: no social data — returning low-confidence placeholder")
         return SentimentAnalysis(
             ticker=ticker,
             reddit_mentions_7d=0,
             reddit_sentiment=0.0,
             social_momentum="stable",
             confidence=2,
-            summary=f"No Reddit posts found for {ticker} in the past 7 days.",
+            summary=f"No social media data found for {ticker} in the past 7 days.",
         )
 
-    momentum = _momentum(stats)
+    # Reddit: derive from recent/older split; Adanos: pre-set in stats dict
+    momentum = stats.get("social_momentum") or _momentum(stats)
     sentiment_val = max(-1.0, min(1.0, stats["avg_compound"]))
     confidence = min(10, max(3, int(stats["count"] / 5)))
 
-    prompt = f"""Analyse Reddit sentiment for {ticker} based on the following aggregated statistics.
+    if source == "Reddit":
+        prompt = f"""Analyse Reddit sentiment for {ticker} based on the following aggregated statistics.
 
 Ticker: {ticker}
 Reddit mentions (7 days): {stats['count']}
@@ -220,6 +284,22 @@ Produce SentimentAnalysis with:
 - social_momentum: {momentum}
 - confidence: {confidence}
 - summary: 2-3 sentences citing the mention volume and sentiment breakdown"""
+    else:
+        prompt = f"""Analyse social media sentiment for {ticker} using Adanos pre-aggregated Reddit data.
+
+Ticker: {ticker}
+Social mentions (7 days): {stats['count']}
+Sentiment score: {stats['avg_compound']} (range: -1.0 to +1.0)
+Bullish: {stats['positive']} | Bearish: {stats['negative']} | Neutral: {stats['neutral']}
+Momentum trend: {momentum}
+Data confidence: {confidence}/10
+
+Produce SentimentAnalysis with:
+- reddit_mentions_7d: {stats['count']}
+- reddit_sentiment: {sentiment_val:.4f}
+- social_momentum: {momentum}
+- confidence: {confidence}
+- summary: 2-3 sentences citing the mention count, sentiment score, and momentum"""
 
     router = build_router()
     raw_dict, _ = await router.complete_structured(
