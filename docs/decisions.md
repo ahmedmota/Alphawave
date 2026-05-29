@@ -329,3 +329,30 @@ All HIGH findings resolved. MEDIUM findings resolved. No CRITICAL findings ident
 **Phase 1 Status: COMPLETE ✅**
 **Phase 1 Exit Gate: PASSED ✅**
 **Ready for Phase 2: YES ✅**
+
+---
+
+## Post-Phase 1 Fixes (2026-05-29)
+
+### Sentiment Agent — Reddit 403 + Adanos fallback
+
+**Problem:** Reddit public JSON API returning `403 Blocked`. PRAW OAuth not viable (no Reddit app credentials). Sentiment agent falling back to confidence-2 placeholder for all tickers.
+
+**Fix applied:** Three-layer fallback chain in `src/agents/sentiment.py`:
+1. PRAW OAuth — if `REDDIT_CLIENT_ID` + `REDDIT_CLIENT_SECRET` set
+2. Reddit public JSON — fixed User-Agent format + `follow_redirects=True`
+3. **Adanos Market Sentiment API** — `GET /reddit/stocks/v1/stock/{ticker}`, auth `X-API-Key`, maps pre-aggregated `mentions` / `sentiment_score` / `trend` → `SentimentAnalysis` fields
+4. Placeholder (confidence=2) — only if all three fail
+
+**Adanos field mapping:**
+- `mentions` → `reddit_mentions_7d`
+- `sentiment_score` (-1 to +1) → `reddit_sentiment`
+- `trend` (rising/stable/falling) → `social_momentum` (accelerating/stable/decelerating)
+- `bullish_pct` / `bearish_pct` → positive/negative counts for LLM prompt
+
+**Env var:** `ADANOS_API_KEY` (inserted 2026-05-29)
+
+**Verified:** `run_sentiment_agent('INTC')` → mentions=1137, sentiment=0.028, momentum=accelerating, confidence=10
+
+### UI timeout label
+Updated `GapAnalyzer.tsx` idle hint + loading spinner from `~90 s` to `~150 s` to reflect actual P95 with OHLCV auto-ingest for new tickers (Technical Agent triggers Alpaca fetch on first run, adds ~4s).
