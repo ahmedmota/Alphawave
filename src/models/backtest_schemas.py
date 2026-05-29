@@ -16,6 +16,7 @@ class BacktestParameters(BaseModel):
 class EquityPoint(BaseModel):
     date: str
     value: float
+    benchmark: float
 
 
 class BacktestResult(BaseModel):

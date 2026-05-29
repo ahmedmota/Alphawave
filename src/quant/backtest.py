@@ -88,9 +88,10 @@ def run_momentum_backtest(
 
     if num_entries == 0:
         # Return a valid zero-trade result
+        benchmark_values = (close / close.iloc[0]) * initial_capital
         equity_curve = [
-            EquityPoint(date=str(d.date()), value=initial_capital)
-            for d in close.index
+            EquityPoint(date=str(d.date()), value=initial_capital, benchmark=float(b))
+            for d, b in zip(close.index, benchmark_values)
         ]
         return BacktestResult(
             ticker=str(price_data.get("ticker", ["UNKNOWN"])[0])
@@ -144,9 +145,10 @@ def run_momentum_backtest(
     outperformance = total_return - benchmark_return
 
     portfolio_value = pf.value()
+    benchmark_values = (close / close.iloc[0]) * initial_capital
     equity_curve = [
-        EquityPoint(date=str(d.date()), value=float(v))
-        for d, v in zip(portfolio_value.index, portfolio_value.values)
+        EquityPoint(date=str(d.date()), value=float(v), benchmark=float(b))
+        for d, v, b in zip(portfolio_value.index, portfolio_value.values, benchmark_values)
     ]
 
     return BacktestResult(

@@ -1,12 +1,24 @@
 "use client";
 
 import { useState } from "react";
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  Brush,
+} from "recharts";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
 interface EquityPoint {
   date: string;
   value: number;
+  benchmark: number;
 }
 
 interface BacktestResult {
@@ -110,6 +122,107 @@ function Slider({ label, value, min, max, step, display, onChange }: SliderProps
         <span>{display(min)}</span>
         <span>{display(max)}</span>
       </div>
+    </div>
+  );
+}
+
+// ── Equity curve chart ─────────────────────────────────────────────────────
+
+function fmtDollar(n: number): string {
+  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `$${(n / 1_000).toFixed(0)}k`;
+  return `$${n.toFixed(0)}`;
+}
+
+interface ChartTooltipPayloadEntry {
+  name: string;
+  value: number;
+  color: string;
+}
+
+interface ChartTooltipProps {
+  active?: boolean;
+  payload?: ChartTooltipPayloadEntry[];
+  label?: string;
+}
+
+function CustomTooltip({ active, payload, label }: ChartTooltipProps) {
+  if (!active || !payload || payload.length === 0) return null;
+  return (
+    <div className="bg-white border border-gray-200 rounded-lg px-3 py-2 shadow-sm text-xs space-y-1">
+      <p className="font-medium text-gray-500">{label}</p>
+      {payload.map((entry) => (
+        <p key={entry.name} style={{ color: entry.color }}>
+          {entry.name}: {fmtDollar(entry.value)}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function thinData(points: EquityPoint[], maxPoints = 300): EquityPoint[] {
+  if (points.length <= maxPoints) return points;
+  const step = Math.ceil(points.length / maxPoints);
+  return points.filter((_, i) => i % step === 0 || i === points.length - 1);
+}
+
+function EquityChart({ curve }: { curve: EquityPoint[] }) {
+  const data = thinData(curve);
+  return (
+    <div className="border border-gray-200 rounded-lg p-4">
+      <p className="text-xs uppercase tracking-widest text-gray-400 font-medium mb-4">
+        Equity Curve
+      </p>
+      <ResponsiveContainer width="100%" height={280}>
+        <LineChart data={data} margin={{ top: 4, right: 16, bottom: 4, left: 8 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
+          <XAxis
+            dataKey="date"
+            tick={{ fontSize: 10, fill: "#9ca3af" }}
+            tickLine={false}
+            axisLine={false}
+            interval="preserveStartEnd"
+          />
+          <YAxis
+            tickFormatter={fmtDollar}
+            tick={{ fontSize: 10, fill: "#9ca3af" }}
+            tickLine={false}
+            axisLine={false}
+            width={52}
+          />
+          <Tooltip content={<CustomTooltip />} />
+          <Legend
+            wrapperStyle={{ fontSize: 11, paddingTop: 8 }}
+            formatter={(value: string) =>
+              value === "value" ? "Strategy" : "Buy & Hold"
+            }
+          />
+          <Line
+            type="monotone"
+            dataKey="value"
+            stroke="#1d4ed8"
+            strokeWidth={1.5}
+            dot={false}
+            name="value"
+          />
+          <Line
+            type="monotone"
+            dataKey="benchmark"
+            stroke="#9ca3af"
+            strokeWidth={1.5}
+            strokeDasharray="4 2"
+            dot={false}
+            name="benchmark"
+          />
+          <Brush
+            dataKey="date"
+            height={20}
+            stroke="#e5e7eb"
+            fill="#f9fafb"
+            travellerWidth={6}
+          />
+        </LineChart>
+      </ResponsiveContainer>
     </div>
   );
 }
@@ -350,6 +463,11 @@ export default function BacktestClient({ initialTicker }: { initialTicker: strin
                 <MetricCard key={m.label} {...m} />
               ))}
             </div>
+
+            {/* Equity curve chart */}
+            {result.equity_curve.length > 0 && (
+              <EquityChart curve={result.equity_curve} />
+            )}
           </div>
         )}
       </main>

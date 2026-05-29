@@ -370,3 +370,4 @@ Updated `GapAnalyzer.tsx` idle hint + loading spinner from `~90 s` to `~150 s` t
 ## Phase 2 — Week 8 (2026-05-29)
 
 2026-05-29 10:15  W8.1 ✓  /backtest?ticker=AAPL → 200, "AAPL" in HTML; POST /api/backtest → id=4, sharpe=1.495, trades=2, total_return=40.62, outperformance=-17.88; TypeScript clean; no server errors
+2026-05-29 10:45  W8.2 ✓  POST /api/backtest → equity_curve[0]={date,value:100000,benchmark:100000}, equity_curve len=501; Recharts LineChart 2-line chart (strategy blue + B&H gray dashed) + Brush zoom rendered; TypeScript clean; no server errors
