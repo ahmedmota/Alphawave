@@ -1,0 +1,48 @@
+{
+  "date": "2026-05-25",
+  "window": "7d",
+  "metrics": {
+    "commits": 36,
+    "contributors": 1,
+    "prs_merged": 0,
+    "insertions": 16781,
+    "deletions": 189,
+    "net_loc": 16592,
+    "test_loc": 914,
+    "test_ratio": 0.055,
+    "active_days": 3,
+    "sessions": 10,
+    "deep_sessions": 3,
+    "avg_session_minutes": 32,
+    "loc_per_session_hour": 3200,
+    "feat_pct": 0.61,
+    "fix_pct": 0.08,
+    "peak_hour": 13,
+    "ai_assisted_commits": 0
+  },
+  "authors": {
+    "ahmedhamid-diggit": {
+      "commits": 36,
+      "insertions": 16781,
+      "deletions": 189,
+      "test_ratio": 0.055,
+      "top_area": "src/agents/"
+    }
+  },
+  "version_range": ["initial", "0be81e9"],
+  "streak_days": 1,
+  "tweetable": "Week of May 18: 36 commits (solo), 16.8k LOC, 22 features shipped (W1.1–W5.6, full 5-agent pipeline), peak: 13:00 PKT | Streak: 1d",
+  "test_health": {
+    "total_test_files": 23,
+    "tests_added_this_period": 7,
+    "regression_test_commits": 0,
+    "test_files_changed": 7
+  },
+  "features_shipped": [
+    "W1.1", "W1.2", "W1.3",
+    "W2.1", "W2.2", "W2.3", "W2.4", "W2.5",
+    "W3.1", "W3.2", "W3.3", "W3.4", "W3.5",
+    "W4.1", "W4.2", "W4.3", "W4.4",
+    "W5.1", "W5.2", "W5.3", "W5.4", "W5.5", "W5.6"
+  ]
+}

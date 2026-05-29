@@ -11,8 +11,10 @@ import os
 from typing import Optional
 
 import duckdb
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
+
+from src.api.rate_limit import limiter
 
 router = APIRouter()
 
@@ -47,7 +49,9 @@ def _get_conn():
 
 
 @router.get("/api/v1/reports", response_model=ReportsResponse)
-def list_reports(
+@limiter.limit("30/minute")
+async def list_reports(
+    request: Request,
     ticker: Optional[str] = Query(None, description="Filter by ticker symbol"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
@@ -119,7 +123,8 @@ def list_reports(
 
 
 @router.get("/api/v1/reports/{report_id}", response_model=ReportDetail)
-def get_report(report_id: int) -> ReportDetail:
+@limiter.limit("30/minute")
+async def get_report(request: Request, report_id: int) -> ReportDetail:
     conn = _get_conn()
     try:
         row = conn.execute(
