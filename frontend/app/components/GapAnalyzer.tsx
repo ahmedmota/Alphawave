@@ -184,7 +184,7 @@ export default function GapAnalyzer() {
           <div className="text-center py-20 text-gray-400 no-print">
             <p className="text-4xl mb-3">⌕</p>
             <p className="text-sm">Enter a ticker above to run a full 5-agent research report.</p>
-            <p className="text-xs mt-1">Powered by SEC EDGAR + Technical + News + Sentiment + Pattern · ~90 s per report</p>
+            <p className="text-xs mt-1">Powered by SEC EDGAR + Technical + News + Sentiment + Pattern · ~150 s per report</p>
           </div>
         )}
 
@@ -193,7 +193,7 @@ export default function GapAnalyzer() {
           <div className="text-center py-20 text-gray-500 no-print">
             <div className="inline-block w-5 h-5 border-2 border-gray-300 border-t-gray-800 rounded-full animate-spin mb-4" />
             <p className="text-sm">Running 5-agent research pipeline…</p>
-            <p className="text-xs mt-1 text-gray-400">Fundamental · Technical · News · Sentiment · Pattern — ~90 s</p>
+            <p className="text-xs mt-1 text-gray-400">Fundamental · Technical · News · Sentiment · Pattern — ~150 s</p>
           </div>
         )}
 

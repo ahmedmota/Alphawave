@@ -42,11 +42,62 @@ CRITICAL RULES:
 _VADER = SentimentIntensityAnalyzer()
 
 
+def _fetch_reddit_praw(ticker: str) -> list[dict]:
+    """Blocking PRAW fetch — called via asyncio.to_thread."""
+    import praw  # imported lazily; only needed when env vars are set
+
+    client_id = os.environ["REDDIT_CLIENT_ID"]
+    client_secret = os.environ["REDDIT_CLIENT_SECRET"]
+
+    reddit = praw.Reddit(
+        client_id=client_id,
+        client_secret=client_secret,
+        user_agent=_USER_AGENT,
+        read_only=True,
+    )
+    subreddit = reddit.subreddit(_SUBREDDITS)
+    now = datetime.now(tz=timezone.utc).timestamp()
+    posts = []
+    for submission in subreddit.search(
+        ticker, time_filter="week", limit=_MAX_POSTS, sort="relevance"
+    ):
+        title = submission.title or ""
+        created = float(submission.created_utc)
+        age_days = (now - created) / 86400
+        if title:
+            posts.append({
+                "title": title,
+                "score": int(submission.score),
+                "age_days": age_days,
+            })
+    return posts
+
+
 async def _fetch_reddit_json(ticker: str) -> list[dict]:
     """
-    Fetch posts via Reddit's public /search.json endpoint.
-    No OAuth required — works like a browser GET request.
+    Fetch Reddit posts for *ticker* from r/wallstreetbets+stocks+investing.
+
+    Strategy:
+    1. If REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET are set, use PRAW
+       (authenticated read-only) via asyncio.to_thread.
+    2. Otherwise fall back to the public /search.json endpoint with a
+       properly formatted User-Agent and follow_redirects=True.
+
+    Returns an empty list on any failure so the caller degrades gracefully.
     """
+    _praw_ua = "python:ai-quant-terminal:v1.0 (+research bot)"
+    _json_ua = _praw_ua  # same format required by Reddit for unauthenticated
+
+    # --- PRAW authenticated path ---
+    if os.environ.get("REDDIT_CLIENT_ID") and os.environ.get("REDDIT_CLIENT_SECRET"):
+        try:
+            logger.info(f"Reddit: using PRAW (authenticated) for {ticker}")
+            return await asyncio.to_thread(_fetch_reddit_praw, ticker)
+        except Exception as exc:
+            logger.warning(f"Reddit PRAW fetch failed for {ticker}: {exc}")
+            return []
+
+    # --- Public JSON fallback ---
     url = f"https://www.reddit.com/r/{_SUBREDDITS}/search.json"
     params = {
         "q": ticker,
@@ -55,9 +106,11 @@ async def _fetch_reddit_json(ticker: str) -> list[dict]:
         "t": "week",
         "limit": _MAX_POSTS,
     }
-    headers = {"User-Agent": _USER_AGENT}
+    headers = {"User-Agent": _json_ua}
     try:
-        async with httpx.AsyncClient(timeout=15.0, headers=headers) as client:
+        async with httpx.AsyncClient(
+            timeout=15.0, headers=headers, follow_redirects=True
+        ) as client:
             resp = await client.get(url, params=params)
             resp.raise_for_status()
             data = resp.json()
