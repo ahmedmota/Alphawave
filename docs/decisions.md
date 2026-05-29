@@ -227,3 +227,57 @@ Deny list added to `.claude/settings.local.json`:
 All real runtime security findings are either resolved (deny list applied) or explicitly deferred with documented rationale. The B/76 grade reflects CLAUDE.md documentation false positives that are not fixable without removing project documentation. No secrets leaked. No injection vectors in live code. Rate limiting active on all endpoints. Internal ingest endpoint gated.
 
 **Next session**: Session D — gstack `/qa <staging-url>` (CLAUDE.md §3 Phase 1 exit gate).
+
+---
+
+## /cso — Phase 1 Chief Security Officer Audit (2026-05-29)
+
+**Scope**: 14-phase OWASP + STRIDE adversarial threat model across all Phase 1 code
+**Report saved**: `.gstack/security-reports/2026-05-29-065247.json`
+**Confidence gate**: 8/10 (daily mode); findings below threshold filtered
+
+### Findings (5 total: 2 HIGH, 3 MEDIUM)
+
+| # | Severity | Confidence | File / Location | Finding |
+|---|----------|-----------|-----------------|---------|
+| 1 | HIGH | 9/10 | `Dockerfile` | No `USER` directive — container runs as root; privilege escalation if exploited |
+| 2 | HIGH | 8/10 | `requirements.txt` | No pip lockfile — `>=` ranges allow silent supply-chain substitution |
+| 3 | MEDIUM | 8/10 | `src/api/routes/reports.py` L49, L121 | GET /reports endpoints missing `@limiter.limit()` — unauthenticated scraping possible |
+| 4 | MEDIUM | 9/10 | `src/api/main.py` | `sentry-sdk[fastapi]` in requirements, `sentry_sdk.init()` never called — crash reporting silent |
+| 5 | MEDIUM | 8/10 | `.gitignore` | `.gstack/` directory (contains security reports) not excluded from git |
+
+### Remediation decisions (all: A — Fix now)
+
+All 5 findings resolved in this session:
+
+| # | Fix applied |
+|---|------------|
+| 1 | `Dockerfile`: `addgroup/adduser appuser` + `chown -R appuser /app` + `USER appuser` before `EXPOSE` |
+| 2 | `requirements.lock` generated via `pip-compile` (641 lines, all transitive deps pinned); `Dockerfile` updated to `COPY requirements.lock` + `pip install -r requirements.lock` |
+| 3 | `reports.py`: `@limiter.limit("30/minute")` + `request: Request` param added to both `list_reports` and `get_report`; converted to `async def` |
+| 4 | `main.py`: `_init_sentry()` helper added; called from `create_app()`; scrubs `email_address`, `webhook_url`, `webhook_secret` per CLAUDE.md §7.6 before sending events; no-op if `SENTRY_DSN` env var unset |
+| 5 | `.gitignore`: `.gstack/` added with comment |
+
+### Post-fix test count: 58/58 passed (0 failures)
+
+### STRIDE threat surface summary
+
+| Threat | Surface | Status |
+|--------|---------|--------|
+| Spoofing | `/api/v1/internal/ingest` | Mitigated — `X-Internal-Secret` header required |
+| Tampering | DuckDB writes | Mitigated — `asyncio.Lock()` in `writer.py` |
+| Repudiation | Agent outputs | Partial — Loguru logging present; Sentry now initialized |
+| Information disclosure | API error messages | Mitigated — raw `str(exc)` not leaked since `/review` session |
+| DoS | All endpoints | Mitigated — slowapi on all POST + GET /reports; GET /gap at 10/min |
+| Elevation of privilege | Container root | Fixed — `USER appuser` added to Dockerfile |
+
+### Remaining accepted risks (beta scope)
+
+- No HTTPS termination in app (Railway.app / reverse proxy handles TLS)
+- No webhook HMAC signing (Phase 3 feature, not yet built)
+- Single-node, no HA — acceptable for 5–10 beta users
+
+**Verdict: APPROVED FOR PRODUCTION DEPLOY**
+All HIGH findings resolved. MEDIUM findings resolved. No CRITICAL findings identified. Supply chain pinned. Container no longer runs as root. Observability (Sentry) wired. Rate limiting complete across all endpoints.
+
+**Next session**: Session E — gstack `/qa <staging-url>` (CLAUDE.md §3 Phase 1 exit gate). Requires staging deployment URL.
