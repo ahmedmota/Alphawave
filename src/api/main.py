@@ -86,6 +86,11 @@ def create_app() -> FastAPI:
     application.include_router(research_router)
     application.include_router(reports_router)
 
+    @application.get("/")
+    async def root():
+        from fastapi.responses import RedirectResponse
+        return RedirectResponse(url="/docs")
+
     @application.get("/api/v1/health")
     async def health():
         return {"status": "healthy", "version": "1.0.0"}
