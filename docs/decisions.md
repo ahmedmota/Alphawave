@@ -366,3 +366,7 @@ Updated `GapAnalyzer.tsx` idle hint + loading spinner from `~90 s` to `~150 s` t
 2026-05-29 14:25  W7.3 ✓  run_momentum_backtest(800-day df) → sharpe=0.211, trades=4, equity_curve len=800; assertions pass
 2026-05-29 14:30  W7.4 ✓  POST /api/v1/backtest AAPL → id=1, sharpe_ratio=1.495, num_trades=2
 2026-05-29 14:31  W7.5 ✓  GET /api/v1/backtest/1 → ticker='AAPL'
+
+## Phase 2 — Week 8 (2026-05-29)
+
+2026-05-29 10:15  W8.1 ✓  /backtest?ticker=AAPL → 200, "AAPL" in HTML; POST /api/backtest → id=4, sharpe=1.495, trades=2, total_return=40.62, outperformance=-17.88; TypeScript clean; no server errors
