@@ -5,6 +5,16 @@ import { useState } from "react";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
+interface DebateResult {
+  ticker: string;
+  bull_summary: string;
+  bear_summary: string;
+  consensus_reached: boolean;
+  summary: string;
+  conviction: number;
+}
+
+
 interface ResearchGap {
   category: string;
   severity: "HIGH" | "MEDIUM" | "LOW";
@@ -104,11 +114,14 @@ function CoverageBar({ score }: { score: number }) {
 // ── Main component ─────────────────────────────────────────────────────────
 
 export default function GapAnalyzer() {
-  const [ticker, setTicker]   = useState("");
-  const [loading, setLoading] = useState(false);
-  const [result,  setResult]  = useState<ResearchReport | null>(null);
-  const [error,   setError]   = useState<string | null>(null);
-  const [ran,     setRan]     = useState("");
+  const [ticker, setTicker]         = useState("");
+  const [loading, setLoading]       = useState(false);
+  const [result,  setResult]        = useState<ResearchReport | null>(null);
+  const [error,   setError]         = useState<string | null>(null);
+  const [ran,     setRan]           = useState("");
+  const [debate,  setDebate]        = useState<DebateResult | null>(null);
+  const [debateLoading, setDebateLoading] = useState(false);
+  const [debateExpanded, setDebateExpanded] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -138,6 +151,28 @@ export default function GapAnalyzer() {
       setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleDebate() {
+    if (!ran) return;
+    setDebateLoading(true);
+    setDebate(null);
+    try {
+      const res = await fetch("/api/debate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ticker: ran }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error((body as { detail?: string }).detail ?? `HTTP ${res.status}`);
+      }
+      setDebate(await res.json());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Debate failed");
+    } finally {
+      setDebateLoading(false);
     }
   }
 
@@ -286,6 +321,54 @@ export default function GapAnalyzer() {
                 </pre>
               </section>
             )}
+
+            {/* Bull/Bear Debate */}
+            <section className="border border-gray-200 rounded-lg overflow-hidden">
+              <div className="flex items-center justify-between px-5 py-4">
+                <p className="text-xs uppercase tracking-widest text-gray-400 font-medium">
+                  Bull / Bear Debate
+                </p>
+                {!debate && (
+                  <button
+                    onClick={handleDebate}
+                    disabled={debateLoading}
+                    className="no-print text-xs font-medium px-3 py-1.5 rounded border border-gray-300 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {debateLoading ? "Running debate…" : "Generate Debate"}
+                  </button>
+                )}
+              </div>
+              {debate && (
+                <div className="px-5 pb-5 space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+                      <p className="text-xs font-semibold text-emerald-700 mb-1">Bull Case</p>
+                      <p className="text-sm text-emerald-900 leading-relaxed">{debate.bull_summary}</p>
+                    </div>
+                    <div className="bg-red-50 border border-red-200 rounded-lg p-3">
+                      <p className="text-xs font-semibold text-red-700 mb-1">Bear Case</p>
+                      <p className="text-sm text-red-900 leading-relaxed">{debate.bear_summary}</p>
+                    </div>
+                  </div>
+                  <div className={`flex items-center gap-2 text-sm font-medium ${debate.consensus_reached ? "text-emerald-700" : "text-amber-700"}`}>
+                    <span>{debate.consensus_reached ? "✓ Consensus reached" : "⚡ Split verdict"}</span>
+                    <span className="text-gray-400">·</span>
+                    <span className="text-gray-600 font-normal">{pct(debate.conviction)} conviction</span>
+                  </div>
+                  <button
+                    onClick={() => setDebateExpanded(x => !x)}
+                    className="text-xs text-gray-500 hover:text-gray-700 underline"
+                  >
+                    {debateExpanded ? "Hide full transcript" : "See full transcript"}
+                  </button>
+                  {debateExpanded && (
+                    <p className="text-sm text-gray-700 leading-relaxed border-t border-gray-100 pt-3">
+                      {debate.summary}
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
 
             {/* Gaps by severity */}
             {[

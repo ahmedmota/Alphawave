@@ -389,3 +389,12 @@ Updated `GapAnalyzer.tsx` idle hint + loading spinner from `~90 s` to `~150 s` t
 2026-06-01 14:36  Phase 1 regression sweep ✗  48/49 passed — W2.4 script bug: pytest file called via python3 directly instead of pytest (fixed)
 2026-06-01 14:40  Phase 1 regression sweep ✓  49/49 passed, 1 skipped. All W1.1–W6.5 acceptance checks green.
 2026-06-01 W10.4 ✓  Phase 1 regression 49/49; W2.4 script bug fixed (pytest invocation). Phase 2 spot-checks: W7.2 save/load ✓, W7.4 POST sharpe=1.495 ✓, W8.4 context injected ✓, W9.1 9 combos best=1.689 ✓, W10.2 422+zero-trades warning ✓, W10.3 429 on 31st ✓
+
+## Phase 3 — Week 11 (2026-06-01)
+
+2026-06-01 W11.1 ✓  BullCase/BearCase/DebateResult/SignalOutput/PostMortem schemas import; BullCase(conviction=0.72).conviction=0.72; DebateResult(consensus_reached=True).consensus_reached=True
+2026-06-01 W11.2 ✓  run_bull_agent(mock AAPL state) → conviction=0.90, catalysts[0]='Sustained 8% CAGR...' (OpenAI fallback; Anthropic credits exhausted)
+2026-06-01 W11.3 ✓  run_bear_agent(mock AAPL state) → conviction=0.70, risks[0]='8% CAGR lower than peers...'
+2026-06-01 W11.4 ✓  run_debate_reflection(BullCase 0.75, BearCase 0.60) → consensus=True, summary_len=394
+2026-06-01 W11.5 ✓  POST /api/v1/debate AAPL (uses latest stored report) → consensus=True, summary_chars=521
+2026-06-01 W11.6 ✓  Bull/Bear Debate section added to GapAnalyzer.tsx; debate route added to frontend; tsc clean; build passes with /api/debate route
