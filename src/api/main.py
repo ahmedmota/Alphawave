@@ -20,6 +20,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from src.api.rate_limit import limiter
 from src.api.routes.backtest import router as backtest_router
 from src.api.routes.debate import router as debate_router
+from src.api.routes.signals import router as signals_router
 from src.api.routes.gap import router as gap_router
 from src.api.routes.ingest import router as ingest_router
 from src.api.routes.reports import router as reports_router
@@ -42,7 +43,23 @@ async def lifespan(app: FastAPI):
         warnings.warn(f"LLM key not set: {missing[0]} — running on single provider only")
 
     init_db()
+
+    # Start APScheduler last — after init_db() so jobs can safely write to DB.
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+    from src.jobs.postmortem import nightly_postmortem_job
+    scheduler = AsyncIOScheduler(timezone="America/New_York")
+    scheduler.add_job(
+        nightly_postmortem_job,
+        "cron",
+        hour=17, minute=30,
+        day_of_week="mon-fri",
+        id="nightly_postmortem",
+    )
+    scheduler.start()
+
     yield
+
+    scheduler.shutdown(wait=False)
 
 
 def _init_sentry() -> None:
@@ -92,6 +109,7 @@ def create_app() -> FastAPI:
 
     application.include_router(backtest_router)
     application.include_router(debate_router)
+    application.include_router(signals_router)
     application.include_router(gap_router)
     application.include_router(ingest_router)
     application.include_router(research_router)

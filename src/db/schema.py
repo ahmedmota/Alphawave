@@ -136,8 +136,53 @@ CREATE INDEX IF NOT EXISTS idx_notification_log_status  ON notification_log(stat
 """
 
 
+def _existing_columns(conn: duckdb.DuckDBPyConnection, table: str) -> set[str]:
+    rows = conn.execute(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = ?",
+        [table],
+    ).fetchall()
+    return {r[0] for r in rows}
+
+
+def run_migrations(db_path: str | None = None) -> None:
+    """Add columns introduced after the initial schema. Idempotent."""
+    path = Path(db_path) if db_path else _DB_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = duckdb.connect(str(path))
+    try:
+        sig_cols = _existing_columns(conn, "signals")
+        for col, ddl in [
+            ("suggested_position_size", "DOUBLE"),
+            ("var_95_1d",              "DOUBLE"),
+            ("key_catalysts",          "JSON"),
+            ("risk_flags",             "JSON"),
+            ("debate_transcript",      "TEXT"),
+            ("rationale",              "TEXT"),
+        ]:
+            if col not in sig_cols:
+                conn.execute(f"ALTER TABLE signals ADD COLUMN {col} {ddl}")
+                logger.info(f"Migration: signals.{col} added")
+
+        wl_cols = _existing_columns(conn, "watchlist")
+        if "last_research_at" not in wl_cols:
+            conn.execute("ALTER TABLE watchlist ADD COLUMN last_research_at TIMESTAMP")
+            logger.info("Migration: watchlist.last_research_at added")
+
+        pm_cols = _existing_columns(conn, "post_mortems")
+        for col, ddl in [
+            ("spy_return_pct",      "DOUBLE"),
+            ("alpha_pct",           "DOUBLE"),
+            ("directional_correct", "BOOLEAN"),
+        ]:
+            if col not in pm_cols:
+                conn.execute(f"ALTER TABLE post_mortems ADD COLUMN {col} {ddl}")
+                logger.info(f"Migration: post_mortems.{col} added")
+    finally:
+        conn.close()
+
+
 def init_db(db_path: str | None = None) -> None:
-    """Create all tables and indexes. Safe to call multiple times (idempotent)."""
+    """Create all tables, indexes, and run migrations. Safe to call multiple times."""
     path = Path(db_path) if db_path else _DB_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = duckdb.connect(str(path))
@@ -149,4 +194,5 @@ def init_db(db_path: str | None = None) -> None:
                     conn.execute(stmt)
     finally:
         conn.close()
+    run_migrations(db_path)
     logger.info(f"DuckDB schema initialised at {path}")

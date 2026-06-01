@@ -398,3 +398,12 @@ Updated `GapAnalyzer.tsx` idle hint + loading spinner from `~90 s` to `~150 s` t
 2026-06-01 W11.4 ✓  run_debate_reflection(BullCase 0.75, BearCase 0.60) → consensus=True, summary_len=394
 2026-06-01 W11.5 ✓  POST /api/v1/debate AAPL (uses latest stored report) → consensus=True, summary_chars=521
 2026-06-01 W11.6 ✓  Bull/Bear Debate section added to GapAnalyzer.tsx; debate route added to frontend; tsc clean; build passes with /api/debate route
+
+## Phase 3 — Week 12 (2026-06-01)
+
+2026-06-01 W12.1 ✓  run_migrations() x2 (idempotent); signals: 6 new cols present; watchlist: last_research_at present
+2026-06-01 W12.2 ✓  calculate_risk_metrics(800-day df) → kelly=0.0455, var_95_1d=2.7048, stop=4.2753; assertions all pass
+2026-06-01 W12.3 ✓  POST /api/v1/signal AAPL → direction=BUY, conviction=0.77, pos_size=0.0455, id=2
+2026-06-01 W12.4 ✓  GET /api/v1/signal/latest?ticker=AAPL → direction=BUY; GET ZZZZ → 404
+2026-06-01 W12.5 ✓  count_trading_days(Jan 16, Jan 19 2026) = 1 (MLK holiday excluded); APScheduler wired into lifespan
+2026-06-01 W12.6 ✓  Trading Signal card added to GapAnalyzer.tsx; /api/signal proxy route added; tsc clean; build passes

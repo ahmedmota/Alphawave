@@ -14,6 +14,24 @@ interface DebateResult {
   conviction: number;
 }
 
+type SignalDirection = "STRONG_BUY" | "BUY" | "HOLD" | "SELL" | "STRONG_SELL";
+
+interface SignalOutput {
+  id: number;
+  ticker: string;
+  direction: SignalDirection;
+  conviction: number;
+  suggested_position_size: number;
+  stop_loss_pct: number;
+  take_profit_pct: number;
+  var_95_1d: number;
+  kelly_fraction: number;
+  key_catalysts: string[];
+  risk_flags: string[];
+  debate_transcript: string | null;
+  rationale: string;
+}
+
 
 interface ResearchGap {
   category: string;
@@ -122,6 +140,8 @@ export default function GapAnalyzer() {
   const [debate,  setDebate]        = useState<DebateResult | null>(null);
   const [debateLoading, setDebateLoading] = useState(false);
   const [debateExpanded, setDebateExpanded] = useState(false);
+  const [signal, setSignal]         = useState<SignalOutput | null>(null);
+  const [signalLoading, setSignalLoading] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -151,6 +171,28 @@ export default function GapAnalyzer() {
       setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleSignal() {
+    if (!ran) return;
+    setSignalLoading(true);
+    setSignal(null);
+    try {
+      const res = await fetch("/api/signal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ticker: ran, include_debate: true }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error((body as { detail?: string }).detail ?? `HTTP ${res.status}`);
+      }
+      setSignal(await res.json());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Signal generation failed");
+    } finally {
+      setSignalLoading(false);
     }
   }
 
@@ -366,6 +408,70 @@ export default function GapAnalyzer() {
                       {debate.summary}
                     </p>
                   )}
+                </div>
+              )}
+            </section>
+
+            {/* Trading Signal */}
+            <section className="border border-gray-200 rounded-lg overflow-hidden">
+              <div className="flex items-center justify-between px-5 py-4">
+                <p className="text-xs uppercase tracking-widest text-gray-400 font-medium">
+                  Trading Signal
+                </p>
+                {!signal && (
+                  <button
+                    onClick={handleSignal}
+                    disabled={signalLoading}
+                    className="no-print text-xs font-medium px-3 py-1.5 rounded bg-gray-900 text-white hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {signalLoading ? "Generating signal…" : "Generate Signal"}
+                  </button>
+                )}
+              </div>
+              {signal && (
+                <div className="px-5 pb-5 space-y-4">
+                  {/* Direction + conviction */}
+                  <div className="flex items-center gap-4">
+                    <span className={`text-lg font-bold tracking-wide ${
+                      signal.direction.includes("BUY")  ? "text-emerald-700" :
+                      signal.direction.includes("SELL") ? "text-red-700" :
+                      "text-gray-500"
+                    }`}>
+                      {signal.direction.replace("_", " ")}
+                    </span>
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="text-xs text-gray-500">Conviction</span>
+                        <span className="text-xs font-semibold tabular-nums">{pct(signal.conviction)}</span>
+                      </div>
+                      <div className="h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            signal.direction.includes("BUY")  ? "bg-emerald-500" :
+                            signal.direction.includes("SELL") ? "bg-red-500" :
+                            "bg-gray-400"
+                          }`}
+                          style={{ width: pct(signal.conviction) }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  {/* Risk metrics grid */}
+                  <div className="grid grid-cols-3 gap-3 text-center">
+                    {[
+                      { label: "Position Size", value: pct(signal.suggested_position_size) },
+                      { label: "Stop Loss",     value: `${signal.stop_loss_pct.toFixed(1)}%` },
+                      { label: "Take Profit",   value: `${signal.take_profit_pct.toFixed(1)}%` },
+                    ].map(({ label, value }) => (
+                      <div key={label} className="bg-gray-50 rounded-lg p-3">
+                        <p className="text-xs text-gray-500 mb-1">{label}</p>
+                        <p className="text-sm font-semibold tabular-nums">{value}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-xs text-gray-500">
+                    VaR(95% 1d): {signal.var_95_1d.toFixed(2)}% · Kelly: {pct(signal.kelly_fraction)}
+                  </p>
                 </div>
               )}
             </section>
