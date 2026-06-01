@@ -407,3 +407,8 @@ Updated `GapAnalyzer.tsx` idle hint + loading spinner from `~90 s` to `~150 s` t
 2026-06-01 W12.4 ✓  GET /api/v1/signal/latest?ticker=AAPL → direction=BUY; GET ZZZZ → 404
 2026-06-01 W12.5 ✓  count_trading_days(Jan 16, Jan 19 2026) = 1 (MLK holiday excluded); APScheduler wired into lifespan
 2026-06-01 W12.6 ✓  Trading Signal card added to GapAnalyzer.tsx; /api/signal proxy route added; tsc clean; build passes
+2026-06-01 19:37  W13.1 ✓  Watchlist CRUD: add_to_watchlist/remove/list/update_last_research all pass; upsert conflict handling verified
+2026-06-01 19:50  W13.2 ✓  POST watchlist MSFT → ticker present; GET count=1; DELETE → 204
+2026-06-01 19:54  W13.3 ✓  /watchlist page: 200 OK; tsc clean; build passes; watchlist+signal routes registered; empty state + add/remove/re-run wired
+2026-06-01 19:56  W13.4 ✓  POST /notifications/preferences → email_address present; GET → email_enabled=true; 3 new columns migrated
+2026-06-01 19:57  W13.5 ✓  generate_unsubscribe_token/verify_unsubscribe_token round-trip OK; /notifications/unsubscribe endpoint wired

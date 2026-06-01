@@ -25,6 +25,8 @@ from src.api.routes.gap import router as gap_router
 from src.api.routes.ingest import router as ingest_router
 from src.api.routes.reports import router as reports_router
 from src.api.routes.research import router as research_router
+from src.api.routes.notifications import router as notifications_router
+from src.api.routes.watchlist import router as watchlist_router
 from src.db.schema import init_db
 
 
@@ -103,7 +105,7 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Content-Type", "Authorization", "X-Internal-Secret"],
     )
 
@@ -114,6 +116,8 @@ def create_app() -> FastAPI:
     application.include_router(ingest_router)
     application.include_router(research_router)
     application.include_router(reports_router)
+    application.include_router(notifications_router)
+    application.include_router(watchlist_router)
 
     @application.get("/")
     async def root():

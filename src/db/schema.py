@@ -177,6 +177,16 @@ def run_migrations(db_path: str | None = None) -> None:
             if col not in pm_cols:
                 conn.execute(f"ALTER TABLE post_mortems ADD COLUMN {col} {ddl}")
                 logger.info(f"Migration: post_mortems.{col} added")
+
+        np_cols = _existing_columns(conn, "notification_preferences")
+        for col, ddl in [
+            ("min_conviction_for_alert", "DOUBLE DEFAULT 0.6"),
+            ("digest_time_local",        "VARCHAR DEFAULT '07:00'"),
+            ("timezone",                 "VARCHAR DEFAULT 'America/New_York'"),
+        ]:
+            if col not in np_cols:
+                conn.execute(f"ALTER TABLE notification_preferences ADD COLUMN {col} {ddl}")
+                logger.info(f"Migration: notification_preferences.{col} added")
     finally:
         conn.close()
 
