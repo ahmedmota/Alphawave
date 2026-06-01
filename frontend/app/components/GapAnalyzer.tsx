@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -216,6 +217,14 @@ export default function GapAnalyzer() {
                 <p className="text-sm text-gray-500 mt-0.5">
                   Research Report · {result.gaps_detected.length} gaps detected
                 </p>
+                <Link
+                  href={`/backtest?ticker=${ran}`}
+                  className="inline-flex items-center gap-1 mt-2 text-xs font-medium
+                             text-gray-600 border border-gray-300 rounded px-2.5 py-1
+                             hover:bg-gray-100 hover:border-gray-400 transition-colors no-print"
+                >
+                  Run Backtest →
+                </Link>
               </div>
               {result.directional_view && (
                 <div className="text-right">

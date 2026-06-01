@@ -35,7 +35,7 @@ def _row_to_result(row: tuple) -> BacktestResult:
 
     equity_raw = m.get("equity_curve", [])
     equity_curve = [
-        EquityPoint(date=p["date"], value=p["value"]) for p in equity_raw
+        EquityPoint(date=p["date"], value=p["value"], benchmark=p.get("benchmark", p["value"])) for p in equity_raw
     ]
 
     return BacktestResult(

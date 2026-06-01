@@ -1,6 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import GridSearchModal from "./GridSearchModal";
+import ComparisonTable, {
+  type CompactResult,
+  loadComparisons,
+  saveComparison,
+} from "./ComparisonTable";
 import {
   ResponsiveContainer,
   LineChart,
@@ -239,6 +245,13 @@ export default function BacktestClient({ initialTicker }: { initialTicker: strin
   const [result, setResult] = useState<BacktestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [gridOpen, setGridOpen] = useState(false);
+  const [comparisonRows, setComparisonRows] = useState<CompactResult[]>([]);
+
+  useEffect(() => {
+    setComparisonRows(loadComparisons());
+  }, []);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const t = ticker.trim().toUpperCase();
@@ -267,6 +280,16 @@ export default function BacktestClient({ initialTicker }: { initialTicker: strin
 
       const data: BacktestResult = await res.json();
       setResult(data);
+      const compact: CompactResult = {
+        ticker: data.ticker,
+        total_return: data.total_return,
+        sharpe_ratio: data.sharpe_ratio,
+        max_drawdown: data.max_drawdown,
+        win_rate: data.win_rate,
+        outperformance: data.outperformance,
+        run_at: new Date().toISOString().slice(0, 10),
+      };
+      setComparisonRows(saveComparison(compact));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
@@ -409,14 +432,25 @@ export default function BacktestClient({ initialTicker }: { initialTicker: strin
               onChange={setEntryThreshold}
             />
 
-            <button
-              type="submit"
-              disabled={loading || !ticker.trim()}
-              className="w-full px-4 py-2.5 bg-gray-900 text-white text-sm font-medium rounded
-                         hover:bg-gray-700 disabled:opacity-40 transition-colors"
-            >
-              {loading ? "Running backtest…" : "Run Backtest"}
-            </button>
+            <div className="flex gap-3">
+              <button
+                type="submit"
+                disabled={loading || !ticker.trim()}
+                className="flex-1 px-4 py-2.5 bg-gray-900 text-white text-sm font-medium rounded
+                           hover:bg-gray-700 disabled:opacity-40 transition-colors"
+              >
+                {loading ? "Running backtest…" : "Run Backtest"}
+              </button>
+              <button
+                type="button"
+                disabled={loading || !ticker.trim()}
+                onClick={() => setGridOpen(true)}
+                className="px-4 py-2.5 border border-gray-300 text-gray-700 text-sm font-medium rounded
+                           hover:border-gray-500 hover:text-gray-900 disabled:opacity-40 transition-colors"
+              >
+                Grid Search
+              </button>
+            </div>
           </div>
         </form>
 
@@ -433,6 +467,13 @@ export default function BacktestClient({ initialTicker }: { initialTicker: strin
           <div className="border border-red-200 bg-red-50 rounded-lg px-5 py-4 mt-6">
             <p className="text-sm font-semibold text-red-700 mb-1">Backtest failed</p>
             <p className="text-sm text-red-600">{error}</p>
+          </div>
+        )}
+
+        {/* Comparison table */}
+        {comparisonRows.length > 0 && !loading && (
+          <div className="mt-6">
+            <ComparisonTable rows={comparisonRows} />
           </div>
         )}
 
@@ -471,6 +512,18 @@ export default function BacktestClient({ initialTicker }: { initialTicker: strin
           </div>
         )}
       </main>
+
+      {gridOpen && (
+        <GridSearchModal
+          ticker={ticker || "AAPL"}
+          entryThreshold={entryThreshold}
+          onClose={() => setGridOpen(false)}
+          onApply={(lm, hd) => {
+            setLookbackMonths(lm);
+            setHoldingDays(hd);
+          }}
+        />
+      )}
     </div>
   );
 }

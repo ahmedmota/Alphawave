@@ -15,6 +15,7 @@ from typing import Any
 
 from loguru import logger
 
+from src.db.backtest_repo import get_latest_backtest
 from src.db.writer import execute_write_returning
 from src.llm.router import build_router
 from src.models.gap_analysis import GapAnalysisOutput
@@ -124,6 +125,22 @@ async def run_synthesis_agent(state: dict[str, Any]) -> GapAnalysisOutput:
     return await _synthesise_from_state(state, ticker)
 
 
+def _format_backtest_context(ticker: str) -> str | None:
+    """Return PRD §5.4 backtest context block, or None if no recent backtest exists."""
+    bt = get_latest_backtest(ticker, max_age_days=30)
+    if bt is None:
+        return None
+    return (
+        f"RECENT BACKTEST CONTEXT (within last 30 days):\n"
+        f"A {bt.strategy_type} strategy on {ticker} from {bt.start_date} to {bt.end_date} produced:\n"
+        f"- Sharpe: {bt.sharpe_ratio:.2f}\n"
+        f"- Max Drawdown: {bt.max_drawdown:.1f}%\n"
+        f"- Outperformance vs buy-and-hold: {bt.outperformance:.1f}%\n\n"
+        "If the strategy showed strong historical performance, this is empirical support for "
+        "similar setups today. If it failed historically, weight that as a contradicting signal."
+    )
+
+
 async def _synthesise_from_state(state: dict[str, Any], ticker: str) -> GapAnalysisOutput:
     from src.agents.reflection import build_reflection_context
 
@@ -133,6 +150,10 @@ async def _synthesise_from_state(state: dict[str, Any], ticker: str) -> GapAnaly
     reflection = await build_reflection_context(ticker)
     if reflection:
         prompt += f"\n\n{reflection}"
+
+    backtest_ctx = _format_backtest_context(ticker)
+    if backtest_ctx:
+        prompt += f"\n\n{backtest_ctx}"
 
     data, llm_resp = await router.complete_structured(
         prompt=prompt,
