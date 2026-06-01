@@ -60,6 +60,13 @@ function fmtNum(n: number, decimals = 2): string {
   return n.toFixed(decimals);
 }
 
+function fmtProfitFactor(pf: number, winRate: number): string {
+  // >= 999 is the _safe_float sentinel for inf (no losing trades).
+  // pf === 0 with winRate === 1.0 covers legacy DB records stored before the fix.
+  if (pf >= 999 || (pf === 0 && winRate === 1.0)) return "∞";
+  return fmtNum(pf);
+}
+
 // ── Metric card ────────────────────────────────────────────────────────────
 
 interface MetricCardProps {
@@ -330,8 +337,10 @@ export default function BacktestClient({ initialTicker }: { initialTicker: strin
         },
         {
           label: "Profit Factor",
-          value: fmtNum(result.profit_factor),
-          positive: result.profit_factor > 1 ? true : result.profit_factor < 1 ? false : null,
+          value: fmtProfitFactor(result.profit_factor, result.win_rate),
+          positive: (result.profit_factor >= 999 || (result.profit_factor === 0 && result.win_rate === 1.0))
+            ? true
+            : result.profit_factor > 1 ? true : result.profit_factor < 1 ? false : null,
           sub: "Gross profit / gross loss",
         },
         {
