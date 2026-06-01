@@ -6,10 +6,16 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Cap numpy/OpenBLAS/MKL threads so each VectorBT call uses 1 thread instead of N.
+# Must be set before numpy is imported anywhere — dotenv load above comes first.
+for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+    os.environ.setdefault(_var, "1")
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
 
 from src.api.rate_limit import limiter
 from src.api.routes.backtest import router as backtest_router
@@ -70,6 +76,7 @@ def create_app() -> FastAPI:
 
     application.state.limiter = limiter
     application.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    application.add_middleware(SlowAPIMiddleware)
 
     raw = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:3001,http://localhost:3002")
     origins = [o.strip() for o in raw.split(",") if o.strip()]

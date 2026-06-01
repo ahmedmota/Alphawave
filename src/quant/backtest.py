@@ -8,6 +8,7 @@ VectorBT 1.0.0 note: the `nst` signal helper was removed.
 Exits are generated via a vectorized numpy shift on entry positions.
 """
 
+import math
 from datetime import date, timedelta
 from typing import Optional
 
@@ -21,6 +22,13 @@ _TRADING_DAYS_PER_MONTH = 21
 _MIN_REQUIRED_DAYS = 252  # ~1 year minimum for meaningful stats
 
 
+def _safe_float(value: float, fallback: float = 0.0) -> float:
+    """Return fallback if value is NaN or Inf (e.g. Sharpe with zero variance)."""
+    if math.isnan(value) or math.isinf(value):
+        return fallback
+    return value
+
+
 def _generate_fixed_holding_exits(
     entries: pd.Series, holding_days: int
 ) -> pd.Series:
@@ -28,9 +36,7 @@ def _generate_fixed_holding_exits(
     entry_positions = np.where(entries.values)[0]
     exit_positions = np.minimum(entry_positions + holding_days, len(entries) - 1)
     exits_arr = np.zeros(len(entries), dtype=bool)
-    # Use maximum to handle multiple entries mapping to the same exit day
-    for pos in exit_positions:
-        exits_arr[pos] = True
+    exits_arr[exit_positions] = True
     return pd.Series(exits_arr, index=entries.index)
 
 
@@ -130,15 +136,15 @@ def run_momentum_backtest(
         freq="1d",
     )
 
-    total_return = float(pf.total_return() * 100)
-    annualized_return = float(pf.annualized_return() * 100)
-    sharpe = float(pf.sharpe_ratio())
-    sortino = float(pf.sortino_ratio())
-    max_dd = float(pf.max_drawdown() * 100)
+    total_return = _safe_float(float(pf.total_return() * 100))
+    annualized_return = _safe_float(float(pf.annualized_return() * 100))
+    sharpe = _safe_float(float(pf.sharpe_ratio()))
+    sortino = _safe_float(float(pf.sortino_ratio()))
+    max_dd = _safe_float(float(pf.max_drawdown() * 100))
 
     trades = pf.trades
-    win_rate = float(trades.win_rate()) if len(trades.records) > 0 else 0.0
-    profit_factor_val = float(trades.profit_factor()) if len(trades.records) > 0 else 0.0
+    win_rate = _safe_float(float(trades.win_rate())) if len(trades.records) > 0 else 0.0
+    profit_factor_val = _safe_float(float(trades.profit_factor())) if len(trades.records) > 0 else 0.0
     num_trades = len(trades.records)
     avg_trade_ret = float(trades.returns.mean() * 100) if num_trades > 0 else 0.0
 

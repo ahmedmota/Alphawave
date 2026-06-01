@@ -27,6 +27,10 @@ from src.quant.backtest import run_momentum_backtest
 
 router = APIRouter()
 
+# Limit concurrent VectorBT runs to avoid saturating CPU on a dev laptop.
+# Grid search fires up to 16 combinations; without this they all run at once.
+_BACKTEST_SEM = asyncio.Semaphore(2)
+
 _INSERT_OHLCV = """
 INSERT INTO ohlcv (ticker, date, open, high, low, close, volume, source)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -91,16 +95,17 @@ async def run_backtest_endpoint(
         )
 
     try:
-        result = await asyncio.to_thread(
-            run_momentum_backtest,
-            price_data,
-            params.lookback_months,
-            params.holding_days,
-            params.entry_threshold,
-            params.initial_capital,
-            params.start_date,
-            params.end_date,
-        )
+        async with _BACKTEST_SEM:
+            result = await asyncio.to_thread(
+                run_momentum_backtest,
+                price_data,
+                params.lookback_months,
+                params.holding_days,
+                params.entry_threshold,
+                params.initial_capital,
+                params.start_date,
+                params.end_date,
+            )
     except ValueError as exc:
         msg = str(exc)
         if "INSUFFICIENT_DATA" in msg:
@@ -153,13 +158,14 @@ async def run_grid_search_endpoint(
 
     async def _run_one(lookback: int, holding: int) -> BacktestResult:
         try:
-            result = await asyncio.to_thread(
-                run_momentum_backtest,
-                price_data,
-                lookback,
-                holding,
-                params.entry_threshold,
-            )
+            async with _BACKTEST_SEM:
+                result = await asyncio.to_thread(
+                    run_momentum_backtest,
+                    price_data,
+                    lookback,
+                    holding,
+                    params.entry_threshold,
+                )
             result.ticker = ticker
             result_id = await save_backtest(result)
             result.id = result_id

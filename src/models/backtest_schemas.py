@@ -7,7 +7,7 @@ class BacktestParameters(BaseModel):
     ticker: str = Field(pattern=r"^[A-Z]{1,6}$")
     lookback_months: int = Field(default=12, ge=1, le=24)
     holding_days: int = Field(default=20, ge=5, le=60)
-    entry_threshold: float = Field(default=0.0, ge=-0.20, le=0.20)
+    entry_threshold: float = Field(default=0.0, ge=-1.0, le=1.0)
     initial_capital: float = Field(default=100_000.0, gt=0)
     start_date: Optional[str] = None  # ISO date; if None, use 3 years ending today
     end_date: Optional[str] = None    # ISO date; if None, use today
@@ -50,7 +50,7 @@ class GridSearchRequest(BaseModel):
     ticker: str = Field(pattern=r"^[A-Z]{1,6}$")
     lookback_months: list[int] = Field(min_length=2, max_length=8)
     holding_days: list[int] = Field(min_length=2, max_length=8)
-    entry_threshold: float = Field(default=0.0, ge=-0.20, le=0.20)
+    entry_threshold: float = Field(default=0.0, ge=-1.0, le=1.0)
 
 
 class GridSearchResult(BaseModel):
