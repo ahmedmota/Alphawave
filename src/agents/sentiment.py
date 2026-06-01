@@ -185,7 +185,12 @@ async def _fetch_adanos(ticker: str) -> dict | None:
             "social_momentum": momentum,
         }
     except Exception as exc:
-        logger.warning(f"Adanos fetch failed for {ticker}: {exc}")
+        # Log only type+status to avoid echoing API key from 401/403 response bodies
+        import httpx as _httpx
+        if isinstance(exc, _httpx.HTTPStatusError):
+            logger.warning(f"Adanos {ticker}: HTTP {exc.response.status_code}")
+        else:
+            logger.warning(f"Adanos fetch failed for {ticker}: {type(exc).__name__}")
         return None
 
 

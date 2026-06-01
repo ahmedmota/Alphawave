@@ -125,9 +125,10 @@ async def run_synthesis_agent(state: dict[str, Any]) -> GapAnalysisOutput:
     return await _synthesise_from_state(state, ticker)
 
 
-def _format_backtest_context(ticker: str) -> str | None:
+async def _format_backtest_context(ticker: str) -> str | None:
     """Return PRD §5.4 backtest context block, or None if no recent backtest exists."""
-    bt = get_latest_backtest(ticker, max_age_days=30)
+    import asyncio
+    bt = await asyncio.to_thread(get_latest_backtest, ticker, 30)
     if bt is None:
         return None
     return (
@@ -151,7 +152,7 @@ async def _synthesise_from_state(state: dict[str, Any], ticker: str) -> GapAnaly
     if reflection:
         prompt += f"\n\n{reflection}"
 
-    backtest_ctx = _format_backtest_context(ticker)
+    backtest_ctx = await _format_backtest_context(ticker)
     if backtest_ctx:
         prompt += f"\n\n{backtest_ctx}"
 

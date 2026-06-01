@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 
 from src.api.deps import validate_ticker
 from src.api.rate_limit import limiter
-from src.db.backtest_repo import get_backtest_by_id, get_latest_backtest, save_backtest
+from src.db.backtest_repo import get_backtest_by_id, save_backtest
 from src.db.writer import execute_write_many
 from src.models.backtest_schemas import (
     BacktestParameters,
@@ -23,7 +23,7 @@ from src.models.backtest_schemas import (
     GridSearchRequest,
     GridSearchResult,
 )
-from src.quant.backtest import run_momentum_backtest
+from src.quant.backtest import _MIN_REQUIRED_DAYS, run_momentum_backtest
 
 router = APIRouter()
 
@@ -66,7 +66,7 @@ async def _ensure_ohlcv(ticker: str) -> pd.DataFrame:
     from loguru import logger
 
     df = await asyncio.to_thread(_read_ohlcv_sync, ticker)
-    if len(df) >= 252:
+    if len(df) >= _MIN_REQUIRED_DAYS:
         return df
     logger.info(f"Backtest: {ticker} has {len(df)} bars — ingesting")
     rows, _ = await fetch_ohlcv(ticker)
@@ -123,8 +123,9 @@ async def run_backtest_endpoint(
 
 
 @router.get("/api/v1/backtest/{backtest_id}", response_model=BacktestResult)
-async def get_backtest_endpoint(backtest_id: int) -> BacktestResult:
-    result = get_backtest_by_id(backtest_id)
+@limiter.limit("60/minute")
+async def get_backtest_endpoint(request: Request, backtest_id: int) -> BacktestResult:
+    result = await asyncio.to_thread(get_backtest_by_id, backtest_id)
     if result is None:
         raise HTTPException(status_code=404, detail=f"Backtest {backtest_id} not found")
     return result
@@ -170,8 +171,10 @@ async def run_grid_search_endpoint(
             result_id = await save_backtest(result)
             result.id = result_id
             return result
-        except ValueError:
-            # Return a zero-result for insufficient-data combos
+        except ValueError as exc:
+            if "INSUFFICIENT_DATA" not in str(exc):
+                raise
+            # Return a zero-result only for insufficient-data combos
             return BacktestResult(
                 ticker=ticker,
                 strategy_type="momentum",

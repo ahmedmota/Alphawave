@@ -144,9 +144,9 @@ def run_momentum_backtest(
 
     trades = pf.trades
     win_rate = _safe_float(float(trades.win_rate())) if len(trades.records) > 0 else 0.0
-    profit_factor_val = _safe_float(float(trades.profit_factor())) if len(trades.records) > 0 else 0.0
+    profit_factor_val = _safe_float(float(trades.profit_factor()), fallback=999.0) if len(trades.records) > 0 else 0.0
     num_trades = len(trades.records)
-    avg_trade_ret = float(trades.returns.mean() * 100) if num_trades > 0 else 0.0
+    avg_trade_ret = _safe_float(float(trades.returns.mean() * 100)) if num_trades > 0 else 0.0
 
     outperformance = total_return - benchmark_return
 
