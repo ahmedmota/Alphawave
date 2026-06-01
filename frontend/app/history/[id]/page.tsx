@@ -53,7 +53,7 @@ export default function ReportDetailPage() {
     async function load() {
       setLoading(true);
       try {
-        const res = await fetch(`/api/reports/${id}`);
+        const res = await fetch(`/api/v1/reports/${id}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         setReport(await res.json());
       } catch (e) {
