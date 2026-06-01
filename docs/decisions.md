@@ -386,3 +386,6 @@ Updated `GapAnalyzer.tsx` idle hint + loading spinner from `~90 s` to `~150 s` t
 2026-06-01 W10.1 ✓  3-ticker timing: AAPL 4.2s (cold/ingest), NVDA 0.29s, MSFT 0.10s; warm runs all ~100ms; X-Backtest-Duration-Ms header confirmed present; asyncio.to_thread offload already in place; vectorized numpy exit generation (loop→indexing)
 2026-06-01 W10.2 ✓  Insufficient data (start_date=2024-01-01,end_date=2024-06-01) → 422 INSUFFICIENT_DATA (got 8 days); zero-trades (entry_threshold=0.99) → 200 num_trades=0 warning present; entry_threshold range widened to [-1.0,1.0]; NaN/Inf guard added to all ratio metrics
 2026-06-01 W10.3 ✓  31 rapid requests to /api/v1/backtest → 30×200 then 429; fixed via SlowAPIMiddleware (decorator alone insufficient with APIRouter in slowapi 0.1.9)
+2026-06-01 14:36  Phase 1 regression sweep ✗  48/49 passed — W2.4 script bug: pytest file called via python3 directly instead of pytest (fixed)
+2026-06-01 14:40  Phase 1 regression sweep ✓  49/49 passed, 1 skipped. All W1.1–W6.5 acceptance checks green.
+2026-06-01 W10.4 ✓  Phase 1 regression 49/49; W2.4 script bug fixed (pytest invocation). Phase 2 spot-checks: W7.2 save/load ✓, W7.4 POST sharpe=1.495 ✓, W8.4 context injected ✓, W9.1 9 combos best=1.689 ✓, W10.2 422+zero-trades warning ✓, W10.3 429 on 31st ✓

@@ -152,15 +152,15 @@ fi
 # ─── W2.4 ────────────────────────────────────────────────────────────────────
 header "W2.4 — LLM provider abstraction + fallback"
 
-if python3 tests/test_llm_fallback_schema.py 2>/dev/null | grep -q "5/5 passed\|[0-9]/5 passed"; then
-  RESULT=$(python3 tests/test_llm_fallback_schema.py 2>/dev/null | grep -oE "[0-9]/5 passed" | tail -1)
-  if python3 tests/test_llm_fallback_schema.py 2>/dev/null | grep -q "5/5 passed"; then
-    pass "W2.4: LLM fallback schema test 5/5 passed"
-  else
-    fail "W2.4: LLM fallback schema test ${RESULT} (need 5/5)"
-  fi
+W24_OUT=$(python3 -m pytest tests/test_llm_fallback_schema.py -q --tb=short 2>&1)
+W24_EXIT=$?
+if [[ $W24_EXIT -eq 0 ]] && echo "$W24_OUT" | grep -q "5 passed"; then
+  pass "W2.4: LLM fallback schema test 5/5 passed"
+elif echo "$W24_OUT" | grep -qE "[1-4] passed"; then
+  N=$(echo "$W24_OUT" | grep -oE "[0-9]+ passed" | head -1)
+  fail "W2.4: LLM fallback schema test only ${N} (need 5)"
 else
-  fail "W2.4: test_llm_fallback_schema.py did not complete"
+  fail "W2.4: test_llm_fallback_schema.py did not complete — ${W24_OUT##*$'\n'}"
 fi
 
 # ─── W2.5 ────────────────────────────────────────────────────────────────────
