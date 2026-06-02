@@ -226,12 +226,21 @@ export default function GapAnalyzer() {
     <div className="min-h-screen bg-white">
       {/* Header */}
       <header className="no-print border-b border-gray-200 px-6 py-4">
-        <div className="max-w-3xl mx-auto flex items-center justify-between">
-          <div>
-            <p className="text-xs uppercase tracking-widest text-gray-400 font-medium">AI Quant</p>
-            <h1 className="text-lg font-bold leading-tight">Research Terminal</h1>
+        <div className="max-w-3xl mx-auto flex flex-wrap sm:flex-nowrap items-center justify-between gap-y-2">
+          <div className="flex items-center gap-4 min-w-0">
+            <div>
+              <p className="text-xs uppercase tracking-widest text-gray-400 font-medium">AI Quant</p>
+              <h1 className="text-lg font-bold leading-tight whitespace-nowrap">Research Terminal</h1>
+            </div>
+            <nav className="hidden sm:flex items-center gap-3 text-xs text-gray-500">
+              <Link href="/history" className="hover:text-gray-900 transition-colors">History</Link>
+              <Link href="/watchlist" className="hover:text-gray-900 transition-colors">Watchlist</Link>
+              <Link href="/backtest" className="hover:text-gray-900 transition-colors">Backtest</Link>
+              <Link href="/signals" className="hover:text-gray-900 transition-colors">Signals</Link>
+              <Link href="/settings" className="hover:text-gray-900 transition-colors">Settings</Link>
+            </nav>
           </div>
-          <form onSubmit={handleSubmit} className="flex gap-2">
+          <form onSubmit={handleSubmit} className="flex gap-2 shrink-0">
             <input
               type="text"
               value={ticker}
@@ -279,7 +288,11 @@ export default function GapAnalyzer() {
         {error && !loading && (
           <div className="border border-red-200 bg-red-50 rounded-lg px-5 py-4 no-print">
             <p className="text-sm font-semibold text-red-700 mb-1">Analysis failed</p>
-            <p className="text-sm text-red-600">{error}</p>
+            <p className="text-sm text-red-600">
+              {error.includes("pipeline failed") || error.includes("see server logs")
+                ? "Could not complete the analysis. Please check that the ticker symbol is valid and try again."
+                : error}
+            </p>
           </div>
         )}
 

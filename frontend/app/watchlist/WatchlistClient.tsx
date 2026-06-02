@@ -217,7 +217,8 @@ export default function WatchlistClient() {
             <p style={{ fontSize:13 }}>Type a ticker above and press Enter or click Add.</p>
           </div>
         ) : (
-          <table>
+          <div style={{ overflowX: 'auto', width: '100%' }}>
+          <table style={{ minWidth: 520 }}>
             <thead>
               <tr>
                 <th>Ticker</th>
@@ -273,6 +274,7 @@ export default function WatchlistClient() {
               })}
             </tbody>
           </table>
+          </div>
         )}
       </main>
     </div>
