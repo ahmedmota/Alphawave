@@ -49,6 +49,7 @@ async def lifespan(app: FastAPI):
     # Start APScheduler last — after init_db() so jobs can safely write to DB.
     from apscheduler.schedulers.asyncio import AsyncIOScheduler
     from src.jobs.postmortem import nightly_postmortem_job
+    from src.jobs.digest import daily_digest_job
     scheduler = AsyncIOScheduler(timezone="America/New_York")
     scheduler.add_job(
         nightly_postmortem_job,
@@ -56,6 +57,13 @@ async def lifespan(app: FastAPI):
         hour=17, minute=30,
         day_of_week="mon-fri",
         id="nightly_postmortem",
+    )
+    scheduler.add_job(
+        daily_digest_job,
+        "cron",
+        hour=7, minute=0,
+        day_of_week="mon-fri",
+        id="daily_digest",
     )
     scheduler.start()
 

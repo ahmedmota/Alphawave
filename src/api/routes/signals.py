@@ -1,8 +1,10 @@
 """
-Signal endpoints — W12.3 + W12.4.
+Signal endpoints — W12.3 / W12.4 / W14.2.
 
-POST /api/v1/signal          → SignalOutput  (runs debate + risk + generate)
-GET  /api/v1/signal/latest   → SignalOutput  (fetch most recent for ticker)
+POST /api/v1/signal                     → SignalOutput  (runs debate + risk + generate)
+GET  /api/v1/signal/latest              → SignalOutput  (fetch most recent for ticker)
+GET  /api/v1/signal/accuracy            → accuracy stats per ticker
+GET  /api/v1/accuracy/dashboard         → aggregate accuracy stats across all tickers
 """
 
 import asyncio
@@ -154,3 +156,25 @@ async def get_latest_signal(
     if result is None:
         raise HTTPException(status_code=404, detail=f"No recent signal for {ticker}")
     return result
+
+
+@router.get("/api/v1/signal/accuracy")
+@limiter.limit("60/minute")
+async def get_signal_accuracy(
+    request: Request,
+    ticker: str = Query(..., description="Ticker symbol"),
+    days_forward: int = Query(30, ge=1, le=365, description="Grading horizon in days"),
+) -> dict:
+    ticker = validate_ticker(ticker)
+    from src.db.signal_repo import get_signal_accuracy_sync
+    return await asyncio.to_thread(get_signal_accuracy_sync, ticker)
+
+
+@router.get("/api/v1/accuracy/dashboard")
+@limiter.limit("30/minute")
+async def get_accuracy_dashboard(
+    request: Request,
+    days: int = Query(90, ge=1, le=365, description="Look-back window in days"),
+) -> dict:
+    from src.db.signal_repo import get_accuracy_dashboard_sync
+    return await asyncio.to_thread(get_accuracy_dashboard_sync, days)

@@ -412,3 +412,35 @@ Updated `GapAnalyzer.tsx` idle hint + loading spinner from `~90 s` to `~150 s` t
 2026-06-01 19:54  W13.3 ✓  /watchlist page: 200 OK; tsc clean; build passes; watchlist+signal routes registered; empty state + add/remove/re-run wired
 2026-06-01 19:56  W13.4 ✓  POST /notifications/preferences → email_address present; GET → email_enabled=true; 3 new columns migrated
 2026-06-01 19:57  W13.5 ✓  generate_unsubscribe_token/verify_unsubscribe_token round-trip OK; /notifications/unsubscribe endpoint wired
+2026-06-02 11:40  W14.1 ✓  is_safe_webhook_url: 6/6 blocked (RFC 1918, loopback, link-local, AWS metadata, HTTP); httpbin.org (public HTTPS) allowed; push_webhook with HMAC-SHA256 + 3-retry logic implemented
+2026-06-02 11:43  W14.2 ✓  GET /api/v1/signal/accuracy?ticker=AAPL → graded_count=0, accuracy=null; GET /api/v1/accuracy/dashboard?days=90 → total_signals=2, graded_signals=0
+2026-06-02 11:44  W14.3 ✓  POST /notifications/preferences webhook_url=https://httpbin.org/post → saved; POST /notifications/test-webhook → status_code=200
+2026-06-02 11:46  W14.4 ✓  /signals page 200 (accuracy stats card + no-graded-signals placeholder); /settings page 200 (email toggle, conviction slider, webhook URL/secret, Test Webhook button, Save button); tsc clean; build passes
+2026-06-02 11:47  W14.4 ✓  /signals page 200 (accuracy stats card + no-graded-signals placeholder); /settings page 200 (email toggle, conviction slider, webhook URL/secret, Test Webhook button, Save button); tsc clean; build passes
+2026-06-02 11:50  Phase 1 regression sweep ✓  49/49 passed, 1 skipped. All W1.1–W6.5 acceptance checks green.
+
+## Phase 3 — Week 14 Regression Sweep (2026-06-02)
+
+**Phase 1 regression:** 49/49 passed (1 skipped) — all W1.1–W6.5 green
+
+**Phase 2 spot-checks:**
+- W7.1 ✓  BacktestParameters 7 fields
+- W7.4 ✓  POST /backtest AAPL → sharpe=1.495
+- W9.1 ✓  grid search AAPL [3,6,12]×[10,20,30] → 9 combos, best_sharpe=1.69
+
+**Phase 3 spot-checks:**
+- W11.1 ✓  BullCase/BearCase/DebateResult schemas OK
+- W12.2 ✓  calculate_risk_metrics → kelly=0.0, var_95=1.857
+- W12.4 ✓  GET /api/v1/signal/latest AAPL → direction=BUY
+- W13.2 ✓  GET /api/v1/watchlist → 0 items (empty)
+- W13.4 ✓  GET /notifications/preferences → email_address=ahmed.hamid@diggit.ae
+- W14.1 ✓  SSRF protection OK (RFC1918 blocked)
+- W14.2 ✓  /signal/accuracy AAPL → graded_count=0
+- W14.3 ✓  /notifications/test-webhook → status_code=200
+
+**Signal emission (accuracy clock start):**
+10/10 tickers emitted: AAPL NVDA MSFT TSLA JPM XOM KO UNH BA DIS → all 200
+
+2026-06-02  W14.5 ✓  Full Phase 1+2+3 regression sweep — 49/49 Phase1 + Phase2/Phase3 spot-checks all green; 10 signals emitted to start accuracy clock
+2026-06-02  W14.6 ✓  render_digest_email → 2211 chars; AAPL/NVDA present; /notifications/unsubscribe link present
+2026-06-02  W14.7 ✓  build_digest_payload → html+subject present; List-Unsubscribe header present; daily_digest_job wired to scheduler at 07:00 ET Mon-Fri; /notifications/test-digest endpoint added
