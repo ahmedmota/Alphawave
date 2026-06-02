@@ -137,8 +137,8 @@ async def generate_signal_endpoint(
     )
 
     # 5. Persist
-    from src.db.signal_repo import save_signal_sync
-    sig_id = await asyncio.to_thread(save_signal_sync, sig)
+    from src.db.signal_repo import save_signal
+    sig_id = await save_signal(sig)
     sig.id = sig_id
 
     return sig

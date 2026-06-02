@@ -30,48 +30,39 @@ def _row_to_prefs(row: tuple) -> dict[str, Any]:
     }
 
 
-def save_preferences(prefs: NotificationPreferences) -> dict[str, Any]:
+async def save_preferences(prefs: NotificationPreferences) -> dict[str, Any]:
     """Upsert notification preferences; return the stored row as a dict."""
-    conn = duckdb.connect(_db_path())
-    try:
-        conn.execute(
-            """
-            INSERT INTO notification_preferences
-                (email_address, digest_enabled, webhook_url, webhook_secret,
-                 webhook_enabled, min_conviction_for_alert, digest_time_local, timezone)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (email_address) DO UPDATE SET
-                digest_enabled          = EXCLUDED.digest_enabled,
-                webhook_url             = EXCLUDED.webhook_url,
-                webhook_secret          = EXCLUDED.webhook_secret,
-                webhook_enabled         = EXCLUDED.webhook_enabled,
-                min_conviction_for_alert= EXCLUDED.min_conviction_for_alert,
-                digest_time_local       = EXCLUDED.digest_time_local,
-                timezone                = EXCLUDED.timezone
-            """,
-            [
-                prefs.email_address,
-                prefs.email_enabled,
-                prefs.webhook_url,
-                prefs.webhook_secret,
-                prefs.webhook_enabled,
-                prefs.min_conviction_for_alert,
-                prefs.digest_time_local,
-                prefs.timezone,
-            ],
-        )
-        row = conn.execute(
-            """
-            SELECT id, email_address, digest_enabled, webhook_url, webhook_secret,
-                   webhook_enabled, min_conviction_for_alert, digest_time_local, timezone
-            FROM notification_preferences
-            WHERE email_address = ?
-            """,
-            [prefs.email_address],
-        ).fetchone()
-    finally:
-        conn.close()
-    return _row_to_prefs(row)
+    from src.db.writer import execute_write_returning
+
+    rows = await execute_write_returning(
+        """
+        INSERT INTO notification_preferences
+            (email_address, digest_enabled, webhook_url, webhook_secret,
+             webhook_enabled, min_conviction_for_alert, digest_time_local, timezone)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (email_address) DO UPDATE SET
+            digest_enabled          = EXCLUDED.digest_enabled,
+            webhook_url             = EXCLUDED.webhook_url,
+            webhook_secret          = EXCLUDED.webhook_secret,
+            webhook_enabled         = EXCLUDED.webhook_enabled,
+            min_conviction_for_alert= EXCLUDED.min_conviction_for_alert,
+            digest_time_local       = EXCLUDED.digest_time_local,
+            timezone                = EXCLUDED.timezone
+        RETURNING id, email_address, digest_enabled, webhook_url, webhook_secret,
+                  webhook_enabled, min_conviction_for_alert, digest_time_local, timezone
+        """,
+        [
+            prefs.email_address,
+            prefs.email_enabled,
+            prefs.webhook_url,
+            prefs.webhook_secret,
+            prefs.webhook_enabled,
+            prefs.min_conviction_for_alert,
+            prefs.digest_time_local,
+            prefs.timezone,
+        ],
+    )
+    return _row_to_prefs(rows[0]) if rows else {}
 
 
 def get_preferences() -> dict[str, Any] | None:

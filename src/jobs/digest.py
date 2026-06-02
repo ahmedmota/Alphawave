@@ -46,8 +46,11 @@ def generate_unsubscribe_token(email: str) -> str:
     return f"{payload}.{sig}"
 
 
+_TOKEN_MAX_AGE_DAYS = 30
+
+
 def verify_unsubscribe_token(token: str) -> str | None:
-    """Verify token signature and return the embedded email, or None if invalid."""
+    """Verify token signature and expiry; return embedded email or None if invalid."""
     parts = token.split(".")
     if len(parts) != 3:
         return None
@@ -57,6 +60,11 @@ def verify_unsubscribe_token(token: str) -> str | None:
     if not hmac.compare_digest(expected, sig):
         return None
     try:
+        ts_str = _b64_decode(ts_b64)
+        issued = datetime.fromisoformat(ts_str)
+        age = datetime.now(tz=timezone.utc) - issued
+        if age.days > _TOKEN_MAX_AGE_DAYS:
+            return None
         return _b64_decode(email_b64)
     except Exception:
         return None
@@ -144,7 +152,7 @@ async def daily_digest_job() -> None:
     import asyncio
     from src.db.notification_repo import get_preferences
     from src.db.watchlist_repo import list_watchlist
-    from src.db.signal_repo import get_latest_signal_sync
+    from src.db.signal_repo import get_last_two_signals_sync
 
     prefs = await asyncio.to_thread(get_preferences)
     if not prefs or not prefs.get("email_enabled"):
@@ -157,15 +165,23 @@ async def daily_digest_job() -> None:
     changes: list[dict[str, Any]] = []
     for item in watchlist:
         ticker = item["ticker"]
-        signal = await asyncio.to_thread(get_latest_signal_sync, ticker, 1)
-        if signal and signal.conviction >= min_conviction:
-            changes.append({
-                "ticker": ticker,
-                "old_direction": None,
-                "new_direction": signal.direction,
-                "conviction": signal.conviction,
-                "signal_id": signal.id,
-            })
+        signals = await asyncio.to_thread(get_last_two_signals_sync, ticker, 2)
+        if not signals:
+            continue
+        current = signals[0]
+        previous = signals[1] if len(signals) > 1 else None
+        if current.conviction < min_conviction:
+            continue
+        # Only include if direction changed (or no previous signal exists)
+        if previous is not None and current.direction == previous.direction:
+            continue
+        changes.append({
+            "ticker": ticker,
+            "old_direction": previous.direction if previous else None,
+            "new_direction": current.direction,
+            "conviction": current.conviction,
+            "signal_id": current.id,
+        })
 
     if not changes:
         return
@@ -175,4 +191,8 @@ async def daily_digest_job() -> None:
 
     import resend  # type: ignore[import]
     resend.api_key = resend_key
-    resend.Emails.send(payload)
+    try:
+        await asyncio.to_thread(resend.Emails.send, payload)
+    except Exception as exc:
+        from loguru import logger as _log
+        _log.error(f"daily_digest_job: Resend send failed: {exc}")

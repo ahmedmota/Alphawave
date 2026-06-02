@@ -33,7 +33,7 @@ class WatchlistAddRequest(BaseModel):
 @limiter.limit("30/minute")
 async def add_watchlist_entry(request: Request, body: WatchlistAddRequest):
     ticker = validate_ticker(body.ticker)
-    row = await asyncio.to_thread(add_to_watchlist, ticker, body.notes)
+    row = await add_to_watchlist(ticker, body.notes)
     return row
 
 
@@ -47,7 +47,7 @@ async def get_watchlist(request: Request):
 @limiter.limit("30/minute")
 async def delete_watchlist_entry(request: Request, ticker: str):
     upper = validate_ticker(ticker)
-    found = await asyncio.to_thread(remove_from_watchlist, upper)
+    found = await remove_from_watchlist(upper)
     if not found:
         raise HTTPException(status_code=404, detail=f"{upper} not in watchlist")
 
@@ -66,7 +66,7 @@ async def _run_research_and_signal(ticker: str) -> None:
         from src.agents.debate_reflection import run_debate_reflection
         from src.agents.risk import calculate_risk_metrics
         from src.agents.signal import generate_signal
-        from src.db.signal_repo import save_signal_sync
+        from src.db.signal_repo import save_signal
         from src.api.routes.debate import _build_agent_state
         from src.agents.reflection import build_reflection_context
 
@@ -105,10 +105,10 @@ async def _run_research_and_signal(ticker: str) -> None:
             key_catalysts=[],
             risk_flags=risk_flags,
         )
-        sig_id = await asyncio.to_thread(save_signal_sync, sig)
+        sig_id = await save_signal(sig)
         sig.id = sig_id
     finally:
-        await asyncio.to_thread(update_last_research, ticker)
+        await update_last_research(ticker)
 
 
 @router.post("/api/v1/watchlist/{ticker}/research", status_code=202)

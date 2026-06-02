@@ -26,42 +26,33 @@ def _row_to_dict(row: tuple) -> dict[str, Any]:
     }
 
 
-def add_to_watchlist(ticker: str, notes: str | None = None) -> dict[str, Any]:
+async def add_to_watchlist(ticker: str, notes: str | None = None) -> dict[str, Any]:
     """Upsert a ticker into the watchlist; return the row as a dict."""
+    from src.db.writer import execute_write_returning
+
     upper = ticker.upper()
-    conn = duckdb.connect(_db_path())
-    try:
-        conn.execute(
-            """
-            INSERT INTO watchlist (ticker, notes)
-            VALUES (?, ?)
-            ON CONFLICT (ticker) DO UPDATE SET notes = EXCLUDED.notes
-            """,
-            [upper, notes],
-        )
-        row = conn.execute(
-            "SELECT id, ticker, notes, added_at, last_research_at FROM watchlist WHERE ticker = ?",
-            [upper],
-        ).fetchone()
-    finally:
-        conn.close()
-    return _row_to_dict(row)
+    rows = await execute_write_returning(
+        """
+        INSERT INTO watchlist (ticker, notes)
+        VALUES (?, ?)
+        ON CONFLICT (ticker) DO UPDATE SET notes = EXCLUDED.notes
+        RETURNING id, ticker, notes, added_at, last_research_at
+        """,
+        [upper, notes],
+    )
+    return _row_to_dict(rows[0]) if rows else {}
 
 
-def remove_from_watchlist(ticker: str) -> bool:
+async def remove_from_watchlist(ticker: str) -> bool:
     """Delete a ticker from the watchlist; return True if it existed."""
+    from src.db.writer import execute_write_returning
+
     upper = ticker.upper()
-    conn = duckdb.connect(_db_path())
-    try:
-        existing = conn.execute(
-            "SELECT id FROM watchlist WHERE ticker = ?", [upper]
-        ).fetchone()
-        if existing is None:
-            return False
-        conn.execute("DELETE FROM watchlist WHERE ticker = ?", [upper])
-    finally:
-        conn.close()
-    return True
+    rows = await execute_write_returning(
+        "DELETE FROM watchlist WHERE ticker = ? RETURNING id",
+        [upper],
+    )
+    return len(rows) > 0
 
 
 def list_watchlist() -> list[dict[str, Any]]:
@@ -80,13 +71,11 @@ def list_watchlist() -> list[dict[str, Any]]:
     return [_row_to_dict(r) for r in rows]
 
 
-def update_last_research(ticker: str) -> None:
+async def update_last_research(ticker: str) -> None:
     """Stamp last_research_at = now(UTC) for the given ticker."""
-    conn = duckdb.connect(_db_path())
-    try:
-        conn.execute(
-            "UPDATE watchlist SET last_research_at = ? WHERE ticker = ?",
-            [datetime.now(tz=timezone.utc), ticker.upper()],
-        )
-    finally:
-        conn.close()
+    from src.db.writer import execute_write
+
+    await execute_write(
+        "UPDATE watchlist SET last_research_at = ? WHERE ticker = ?",
+        [datetime.now(tz=timezone.utc), ticker.upper()],
+    )

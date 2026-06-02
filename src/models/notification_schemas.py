@@ -4,7 +4,7 @@ from pydantic import BaseModel, EmailStr, field_validator
 
 
 class NotificationPreferences(BaseModel):
-    email_address: str
+    email_address: EmailStr
     email_enabled: bool = True
     min_conviction_for_alert: float = 0.6
     digest_time_local: str = "07:00"

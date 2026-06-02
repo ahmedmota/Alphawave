@@ -25,7 +25,11 @@ router = APIRouter()
 async def upsert_preferences(
     request: Request, prefs: NotificationPreferences
 ) -> dict:
-    result = await asyncio.to_thread(save_preferences, prefs)
+    if prefs.webhook_url:
+        from src.jobs.webhook import is_safe_webhook_url
+        if not is_safe_webhook_url(prefs.webhook_url):
+            raise HTTPException(status_code=422, detail="webhook_url blocked by SSRF protection")
+    result = await save_preferences(prefs)
     return result
 
 
@@ -65,11 +69,12 @@ async def unsubscribe(
             webhook_secret=existing.get("webhook_secret"),
             webhook_enabled=existing.get("webhook_enabled", False),
         )
-        await asyncio.to_thread(save_preferences, updated)
+        await save_preferences(updated)
 
+    import html as _html
     return HTMLResponse(
         content="<html><body><h2>Unsubscribed</h2>"
-        f"<p>{email} has been removed from the digest mailing list.</p></body></html>",
+        f"<p>{_html.escape(email)} has been removed from the digest mailing list.</p></body></html>",
         status_code=200,
     )
 
