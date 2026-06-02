@@ -171,7 +171,7 @@ export default function WatchlistClient() {
         .btn-primary:hover { background:#1d4ed8; }
         .input-field  { background:#1e293b; border:1px solid #334155; color:#e2e8f0; padding:6px 12px; border-radius:4px; font-size:13px; width:180px; outline:none; }
         .input-field:focus { border-color:#2563eb; }
-        table { border-collapse:collapse; width:100%; }
+        table { border-collapse:collapse; width:100%; min-width:520px; }
         th,td { text-align:left; padding:10px 14px; border-bottom:1px solid #1e293b; font-size:13px; }
         th { color:#64748b; font-size:11px; text-transform:uppercase; letter-spacing:.05em; }
         tr:hover td { background:#0f1a2b; }
@@ -186,7 +186,7 @@ export default function WatchlistClient() {
         <span style={{ color:'#2563eb', fontSize:13, fontWeight:600 }}>Watchlist</span>
       </nav>
 
-      <main style={{ maxWidth:900, margin:'0 auto', padding:'32px 24px' }}>
+      <main style={{ maxWidth:900, margin:'0 auto', padding:'32px 24px', overflowX:'auto' }}>
         {/* Header */}
         <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:24 }}>
           <h1 style={{ margin:0, fontSize:22, fontWeight:700, color:'#f1f5f9' }}>Watchlist</h1>
@@ -217,8 +217,7 @@ export default function WatchlistClient() {
             <p style={{ fontSize:13 }}>Type a ticker above and press Enter or click Add.</p>
           </div>
         ) : (
-          <div style={{ overflowX: 'auto', width: '100%' }}>
-          <table style={{ minWidth: 520 }}>
+          <table>
             <thead>
               <tr>
                 <th>Ticker</th>
@@ -274,7 +273,6 @@ export default function WatchlistClient() {
               })}
             </tbody>
           </table>
-          </div>
         )}
       </main>
     </div>
