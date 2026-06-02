@@ -1,6 +1,17 @@
-# AI Quant Research Terminal
+# Alphawave
 
-Multi-agent research platform for equity analysis. Five specialist AI agents (Fundamental, Technical, News, Sentiment, Pattern) run in parallel via LangGraph and synthesize findings into a structured gap-analysis report for any S&P 500 ticker.
+AI-powered quantitative research terminal for equity analysis. Five specialist AI agents — Fundamental, Technical, News, Sentiment, and Pattern — run in parallel via LangGraph and synthesize findings into structured research reports, trading signals, and position sizing recommendations for any S&P 500 ticker.
+
+---
+
+## What it does
+
+- **5-agent parallel analysis** — each agent specialises in one data domain (SEC filings, price/volume, news, Reddit sentiment, chart patterns)
+- **Synthesis report** — gaps detected, coverage score, red flags, directional view with conviction score, and Kelly-sized position recommendation
+- **Backtesting** — VectorBT momentum strategy with parameter grid search and equity curve visualisation
+- **Signal pipeline** — Bull/Bear/Risk debate → final SignalOutput with stop-loss and take-profit levels
+- **Daily digest** — email summary of signal changes across your watchlist
+- **Webhook push** — POST signal changes to any HTTPS endpoint with HMAC signature
 
 ---
 
@@ -18,8 +29,8 @@ Multi-agent research platform for equity analysis. Five specialist AI agents (Fu
 ### 1. Clone and enter the repo
 
 ```bash
-git clone <repo-url> ai-quant-terminal
-cd ai-quant-terminal
+git clone https://github.com/ahmedmota/Alphawave.git alphawave
+cd alphawave
 ```
 
 ### 2. Copy and fill in environment variables
@@ -28,7 +39,7 @@ cd ai-quant-terminal
 cp .env.example .env
 ```
 
-Open `.env` in your editor and fill in every key. Required keys that must have real values before the backend will work:
+Open `.env` in your editor and fill in every key. Required keys before the backend will start:
 
 | Key | Where to get it |
 |-----|----------------|
@@ -39,10 +50,13 @@ Open `.env` in your editor and fill in every key. Required keys that must have r
 | `NEWSAPI_KEY` | newsapi.org (free tier is fine) |
 | `REDDIT_CLIENT_ID` + `REDDIT_CLIENT_SECRET` | reddit.com/prefs/apps → create "script" app |
 
-Keys that are optional for MVP (leave blank to skip):
+Optional keys (leave blank to skip):
 
-- `RESEND_API_KEY` — email digest (Phase 3 only)
-- `SENTRY_DSN`, `LANGSMITH_API_KEY` — observability (optional)
+| Key | Purpose |
+|-----|---------|
+| `RESEND_API_KEY` | Daily email digest |
+| `SENTRY_DSN` | Error tracking |
+| `LANGSMITH_API_KEY` | LLM call tracing |
 
 ### 3. Create Python virtual environment and install dependencies
 
@@ -52,8 +66,6 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-This installs FastAPI, LangGraph, ChromaDB, DuckDB, pandas-ta, and all agent dependencies.
-
 ### 4. Start the backend
 
 ```bash
@@ -61,7 +73,7 @@ source venv/bin/activate
 uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-On first launch the server automatically initialises the DuckDB schema. You should see:
+On first launch the server initialises the DuckDB schema automatically:
 
 ```
 INFO:     Application startup complete.
@@ -70,16 +82,9 @@ INFO:     Uvicorn running on http://127.0.0.1:8000
 
 ### 5. Verify the health check
 
-Open a second terminal:
-
 ```bash
 curl http://localhost:8000/api/v1/health
-```
-
-Expected response:
-
-```json
-{"status": "healthy", "version": "1.0.0"}
+# → {"status": "healthy", "version": "1.0.0"}
 ```
 
 ### 6. Run your first research report
@@ -90,21 +95,23 @@ curl -s -X POST http://localhost:8000/api/v1/research \
   -d '{"ticker": "AAPL"}' | python3 -m json.tool | head -60
 ```
 
-This triggers the full 5-agent pipeline on AAPL. Expect 30–90 seconds on first run (SEC filings are downloaded and embedded into ChromaDB). Subsequent runs on the same ticker are faster because filings are cached.
+This triggers the full 5-agent pipeline. Expect 30–90 seconds on first run (SEC filings are downloaded and embedded into ChromaDB). Subsequent runs are faster because filings are cached.
 
-The response includes:
+Response fields:
 
-- `gaps_detected` — 3–7 specific information gaps with SEC section citations
-- `coverage_score` — fraction of 5 risk categories with evidence
-- `red_flags` — genuinely concerning signals (0–5)
-- `directional_view` — BULLISH / BEARISH / NEUTRAL with conviction score
-- `pattern_detected` — chart pattern if one was identified
+| Field | Description |
+|-------|-------------|
+| `gaps_detected` | 3–7 specific information gaps with SEC section citations |
+| `coverage_score` | Fraction of 5 risk categories with evidence |
+| `red_flags` | Genuinely concerning signals (0–5) |
+| `directional_view` | BULLISH / BEARISH / NEUTRAL with conviction score |
+| `pattern_detected` | Chart pattern if one was identified |
 
 ---
 
-## Frontend (optional)
+## Frontend
 
-The Next.js UI lives in `frontend/`. It requires the backend to be running first.
+The Next.js UI lives in `frontend/`. Requires the backend running first.
 
 ```bash
 cd frontend
@@ -114,21 +121,18 @@ npm run dev
 
 Open http://localhost:3000.
 
-> **WSL note:** if the frontend can't reach the backend, edit `frontend/.env.local` and set:
-> ```
-> BACKEND_URL=http://127.0.0.1:8000
-> ```
+> **WSL note:** if the frontend can't reach the backend, set `BACKEND_URL=http://127.0.0.1:8000` in `frontend/.env.local`.
 
 ---
 
-## Docker (alternative to manual setup)
+## Docker
 
 ```bash
-cp .env.example .env          # fill in keys
+cp .env.example .env          # fill in keys first
 docker-compose up --build
 ```
 
-The data directory (`./data/`) is bind-mounted so ChromaDB collections and DuckDB rows survive restarts.
+The `./data/` directory is bind-mounted so ChromaDB collections and DuckDB rows survive container restarts.
 
 ---
 
@@ -161,15 +165,32 @@ src/
 ├── db/           DuckDB schema + queries
 ├── llm/          LLM provider abstraction (Anthropic → OpenAI fallback)
 ├── models/       Pydantic output schemas
-└── jobs/         APScheduler jobs (Phase 3)
+└── jobs/         APScheduler jobs (nightly post-mortem, daily digest)
 frontend/         Next.js 14 App Router UI
-eval/             Evaluation harness + ground truth + scoring
-data/             Runtime data (DuckDB file, ChromaDB, checkpoints) — gitignored
+eval/             Evaluation harness outputs
+data/             Runtime data (DuckDB, ChromaDB, checkpoints) — gitignored
 docs/             Phase plans, decisions log, retros, demo screenshots
 ```
 
 ---
 
-## Onboarding walkthrough
+## Stack
 
-See [BETA_ONBOARDING.md](BETA_ONBOARDING.md) for a step-by-step guide to your first research session, what the output means, and how to interpret the gap analysis.
+| Layer | Tech |
+|-------|------|
+| Frontend | Next.js 14 (App Router), Tailwind CSS, shadcn/ui, Zustand |
+| Backend | FastAPI (async), Python 3.11+ |
+| Agent orchestration | LangGraph 0.2+ with SQLite checkpointer |
+| LLM | Claude Sonnet 4.6 + Haiku 4.5 (primary); OpenAI GPT-4o (fallback) |
+| Vector DB | ChromaDB (local, embedded) |
+| Time-series DB | DuckDB (local file) |
+| Backtesting | VectorBT |
+| TA indicators | TA-Lib + pandas-ta |
+| Email | Resend |
+| Scheduler | APScheduler |
+
+---
+
+## Beta onboarding
+
+See [BETA_ONBOARDING.md](BETA_ONBOARDING.md) for a step-by-step guide to your first research session, how to interpret the gap analysis, and how to configure signal notifications.

@@ -1,0 +1,75 @@
+{
+  "date": "2026-06-01",
+  "window": "7d",
+  "metrics": {
+    "commits": 30,
+    "contributors": 1,
+    "prs_merged": 0,
+    "insertions": 7255,
+    "deletions": 287,
+    "net_loc": 6968,
+    "logical_sloc_added": 4364,
+    "test_loc": 530,
+    "test_ratio": 0.073,
+    "active_days": 2,
+    "sessions": 4,
+    "deep_sessions": 2,
+    "avg_session_minutes": 75,
+    "loc_per_session_hour": 1450,
+    "feat_pct": 0.47,
+    "fix_pct": 0.30,
+    "docs_pct": 0.17,
+    "test_pct": 0.07,
+    "peak_hour": 13,
+    "ai_assisted_commits": 0
+  },
+  "authors": {
+    "ahmedhamid-diggit": {
+      "commits": 30,
+      "insertions": 7255,
+      "deletions": 287,
+      "test_ratio": 0.073,
+      "top_area": "src/agents/"
+    }
+  },
+  "version_range": ["1ad6c06", "cefa423"],
+  "streak_days": 0,
+  "tweetable": "Week of May 25: 30 commits (solo), 4.4k prod LOC, Phase 1 CLOSED + Phase 2 W7-W8 live (backtest engine + UI) | Streak: 0d",
+  "milestones": [
+    "Phase 1 Exit Gate PASSED — all 5 steps (/review + /security-scan + /cso + /qa + regression sweep)",
+    "Phase 2 W7 complete — VectorBT momentum backtest engine + DuckDB persistence + REST API",
+    "Phase 2 W8.1-W8.2 complete — parameter UI + equity curve chart with B&H benchmark overlay",
+    "Sentiment Agent 3-tier fallback: PRAW → public JSON → Adanos API"
+  ],
+  "test_health": {
+    "total_test_files": 7,
+    "tests_added_this_period": 530,
+    "regression_test_commits": 1,
+    "test_files_changed": 4
+  },
+  "features_shipped": [
+    "W4.1", "W4.2", "W4.3", "W4.4",
+    "W5.1", "W5.2", "W5.3", "W5.4", "W5.5", "W5.6",
+    "W6.1", "W6.4", "W6.5",
+    "W7.1", "W7.2", "W7.3", "W7.4", "W7.5",
+    "W8.1", "W8.2"
+  ],
+  "phase_status": {
+    "phase1": "COMPLETE",
+    "phase2": "IN_PROGRESS",
+    "phase2_week7": "COMPLETE",
+    "phase2_week8": "IN_PROGRESS"
+  },
+  "hotspots": {
+    "docs/decisions.md": 19,
+    "src/api/main.py": 7,
+    "src/agents/synthesis.py": 4,
+    "src/agents/sentiment.py": 4,
+    "src/api/routes/research.py": 3
+  },
+  "quality_gaps": [
+    "Zero test coverage on Phase 2 backtest stack (src/quant/backtest.py, backtest_repo.py, routes/backtest.py)",
+    "synthesis.py needs build_synthesis_prompt() extraction before Phase 3 adds more injections",
+    "Commit streak broken — daily commit habit would improve regression detection cadence"
+  ]
+}

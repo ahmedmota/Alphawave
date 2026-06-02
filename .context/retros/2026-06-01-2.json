@@ -1,0 +1,92 @@
+{
+  "date": "2026-06-01",
+  "window": "7d",
+  "metrics": {
+    "commits": 30,
+    "contributors": 1,
+    "prs_merged": 0,
+    "insertions": 7255,
+    "deletions": 287,
+    "net_loc": 6968,
+    "logical_sloc_added": 4200,
+    "test_loc": 336,
+    "test_ratio": 0.046,
+    "active_days": 2,
+    "sessions": 4,
+    "deep_sessions": 2,
+    "avg_session_minutes": 76,
+    "loc_per_session_hour": 1450,
+    "feat_pct": 0.47,
+    "fix_pct": 0.30,
+    "docs_pct": 0.17,
+    "test_pct": 0.07,
+    "peak_hour": 12,
+    "ai_assisted_commits": 0
+  },
+  "authors": {
+    "ahmedhamid-diggit": {
+      "commits": 30,
+      "insertions": 7255,
+      "deletions": 287,
+      "test_ratio": 0.046,
+      "top_area": "src/"
+    }
+  },
+  "version_range": ["1ad6c06", "cefa423"],
+  "streak_days": 0,
+  "tweetable": "Week of May 25: 30 commits (solo), 7.3k LOC — Phase 1 CLOSED + Phase 2 W7+W8 live (backtest engine + equity curve UI) | Streak: 0d",
+  "milestones": [
+    "Phase 1 Exit Gate PASSED — /review + /security-scan + /cso + /qa all cleared",
+    "Phase 2 W7 complete — VectorBT momentum backtest engine + DuckDB persistence + REST API",
+    "Phase 2 W8.1 complete — backtest parameter UI + metrics cards",
+    "Phase 2 W8.2 complete — equity curve chart with buy-and-hold benchmark overlay",
+    "Sentiment agent 3-tier fallback: PRAW → public JSON API → Adanos API"
+  ],
+  "test_health": {
+    "total_test_files": 7,
+    "tests_added_this_period": 2,
+    "regression_test_commits": 1,
+    "test_files_changed": 4
+  },
+  "features_shipped": [
+    "W5.1", "W5.2", "W5.3", "W5.4", "W5.5", "W5.6",
+    "W6.1", "W6.4", "W6.5",
+    "W7.1", "W7.2", "W7.3", "W7.4", "W7.5",
+    "W8.1", "W8.2"
+  ],
+  "phase_status": {
+    "phase1": "COMPLETE",
+    "phase2": "IN_PROGRESS",
+    "phase2_week7": "COMPLETE",
+    "phase2_week8": "PARTIAL — W8.1 + W8.2 done, grid search (W9) not started"
+  },
+  "hotspots": {
+    "docs/decisions.md": 19,
+    "src/api/main.py": 7,
+    "src/agents/synthesis.py": 4,
+    "src/agents/sentiment.py": 4,
+    "src/api/routes/research.py": 3,
+    "src/quant/backtest.py": 2,
+    "src/models/backtest_schemas.py": 2
+  },
+  "quality_gaps": [
+    "Test ratio dropped to 4.6% (test ins / total ins) — zero test coverage on backtest stack",
+    "Commit streak broken (0 days) — May 29 was last commit, 3 days idle",
+    "synthesis.py still needs build_synthesis_prompt() extraction before Phase 3"
+  ],
+  "comparison": {
+    "vs": "2026-05-25-1.json",
+    "window": "7d",
+    "deltas": {
+      "commits": "+1",
+      "insertions": "-8109 (-53%)",
+      "test_ratio": "0.073 → 0.046 (-2.7pp)",
+      "active_days": "3 → 2",
+      "sessions": "10 → 4",
+      "deep_sessions": "2 → 2",
+      "avg_session_minutes": "21 → 76 (+55min)",
+      "fix_pct": "0.10 → 0.30 (+20pp, expected: Phase 1 hardening)",
+      "feat_pct": "0.59 → 0.47 (-12pp)"
+    }
+  }
+}
